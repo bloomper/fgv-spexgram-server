@@ -42,6 +42,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Resolves the caller from the access token, and records people who log in so that admins can see who uses Spexgram. Records are deleted 36 months after the person was last seen (section 7 of the spec).
@@ -60,6 +63,7 @@ public class CallerService {
     private final AppUserRepository repository;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
+    private final ConcurrentMap<String, ReentrantLock> recording = new ConcurrentHashMap<>();
 
     public CallerService(final AppUserRepository repository, final Clock clock, final PlatformTransactionManager transactionManager) {
         this.repository = repository;
@@ -135,11 +139,20 @@ public class CallerService {
      * Records the caller as a user, or refreshes their username, name, email and when they were last seen.
      */
     public AppUser record(final Caller caller) {
+        // A page fires several requests at once; one at a time per user keeps their first ones from racing to insert
+        final ReentrantLock lock = recording.computeIfAbsent(caller.subject(), _ -> new ReentrantLock());
+
+        lock.lock();
         try {
             return Objects.requireNonNull(transactionTemplate.execute(_ -> recordInTransaction(caller)));
         } catch (final DataIntegrityViolationException e) {
-            // Two first requests from the same user, e.g. two GraphQL fields, raced to insert them; now the row exists
+            // Another instance of the server inserted them first; now the row exists
             return Objects.requireNonNull(transactionTemplate.execute(_ -> recordInTransaction(caller)));
+        } finally {
+            if (!lock.hasQueuedThreads()) {
+                recording.remove(caller.subject(), lock);
+            }
+            lock.unlock();
         }
     }
 
