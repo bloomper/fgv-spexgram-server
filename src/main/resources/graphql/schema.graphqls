@@ -64,6 +64,8 @@ type Query {
     unsorted: [UnsortedDay!]!
     "EDITOR. Trashed albums and items, most recently trashed first."
     trash: Trash!
+    "EDITOR. Unpublished albums waiting to be published, e.g. after an import, newest first: outside the trash and not a member's suggestion waiting for review."
+    albumsToPublish: [AlbumToPublish!]!
     "EDITOR. Spex in Spexipedia, retired ones left out, matching a title or year: each original, then its revivals, newest original first."
     spexSearch(q: String!): [Spex!]!
     "EDITOR. The audit log, newest first: the caller's own changes, or everyone's for ADMIN, narrowed by the filter."
@@ -85,6 +87,8 @@ type Mutation {
     albumUpdate(id: ID!, input: AlbumInput!): Album!
     "EDITOR. With items, also sets every item of the album outside the trash and review to the same visibility, except those an open report hides (skipped)."
     albumSetVisibility(id: ID!, visibility: Visibility!, items: Boolean = false): AlbumVisibilityResult!
+    "EDITOR. Publishes the albums given (at most 1000), or without ids every album albumsToPublish lists, for members or the public, each with its unpublished items as albumSetVisibility sets them (audit log). Contributions waiting for review and items an open report hides are left to their own review, items already published keep their visibility, and albums already published, trashed or suggested are left as they are."
+    albumsPublish(ids: [ID!], visibility: Visibility = MEMBERS): AlbumsPublishResult!
     "EDITOR. One of the album's items; null for the first."
     albumSetCover(id: ID!, itemId: ID): Album!
     "EDITOR. Its items go with it."
@@ -293,6 +297,22 @@ type AlbumVisibilityResult {
     album: Album!
     "Items that kept their visibility because an open report hides them until it is handled."
     skipped: Int!
+}
+
+"An unpublished album waiting to be published."
+type AlbumToPublish {
+    album: Album!
+    "Its unpublished items that are published with it."
+    items: Int!
+    "Its unpublished items that are left as they are: contributions waiting for review and items an open report hides."
+    held: Int!
+}
+
+type AlbumsPublishResult {
+    "How many albums were published."
+    albums: Int!
+    "How many of their items were published with them."
+    items: Int!
 }
 
 type ItemsUpdateResult {

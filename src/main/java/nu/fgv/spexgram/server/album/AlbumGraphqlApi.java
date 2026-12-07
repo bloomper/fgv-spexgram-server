@@ -22,7 +22,9 @@ import nu.fgv.spexgram.server.album.AlbumDtos.AlbumFilter;
 import nu.fgv.spexgram.server.album.AlbumDtos.AlbumInput;
 import nu.fgv.spexgram.server.album.AlbumDtos.AlbumPage;
 import nu.fgv.spexgram.server.album.AlbumDtos.AlbumSpexDto;
+import nu.fgv.spexgram.server.album.AlbumDtos.AlbumToPublish;
 import nu.fgv.spexgram.server.album.AlbumDtos.AlbumVisibilityResult;
+import nu.fgv.spexgram.server.album.AlbumDtos.AlbumsPublishResult;
 import nu.fgv.spexgram.server.album.AlbumDtos.CategoryDto;
 import nu.fgv.spexgram.server.album.AlbumDtos.PlaceDto;
 import nu.fgv.spexgram.server.album.AlbumDtos.VisibilityCount;
@@ -156,6 +158,16 @@ public class AlbumGraphqlApi {
     @MutationMapping
     public AlbumVisibilityResult albumSetVisibility(@Argument final UUID id, @Argument final Visibility visibility, @Argument final @Nullable Boolean items) {
         return service.setVisibility(id, visibility, Boolean.TRUE.equals(items));
+    }
+
+    @QueryMapping
+    public List<AlbumToPublish> albumsToPublish() {
+        return service.toPublish();
+    }
+
+    @MutationMapping
+    public AlbumsPublishResult albumsPublish(@Argument final @Nullable List<UUID> ids, @Argument final @Nullable Visibility visibility) {
+        return service.publish(ids, visibility == null ? Visibility.MEMBERS : visibility);
     }
 
     @MutationMapping

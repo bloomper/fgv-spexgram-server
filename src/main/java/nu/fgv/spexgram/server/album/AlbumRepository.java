@@ -17,6 +17,8 @@
 
 package nu.fgv.spexgram.server.album;
 
+import nu.fgv.spexgram.server.visibility.Visibility;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -46,6 +48,12 @@ public interface AlbumRepository extends JpaRepository<Album, Long>, JpaSpecific
     List<Album> findWithSpexByUuidIn(Collection<UUID> uuids);
 
     List<Album> findByTrashedAtIsNotNullOrderByTrashedAtDesc();
+
+    /**
+     * Albums of a visibility outside the trash that no member's suggestion waits on, e.g. the unpublished ones to
+     * publish after an import.
+     */
+    List<Album> findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNull(Visibility visibility, Sort sort);
 
     @Query("SELECT DISTINCT a FROM Album a JOIN a.spex s")
     List<Album> findWithSpex();

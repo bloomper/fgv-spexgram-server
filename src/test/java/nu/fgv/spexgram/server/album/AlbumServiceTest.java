@@ -19,30 +19,49 @@ import nu.fgv.spexgram.server.TestCallers;
 import nu.fgv.spexgram.server.TestClock;
 import nu.fgv.spexgram.server.audit.AuditService;
 import nu.fgv.spexgram.server.immich.ImmichClient;
+import nu.fgv.spexgram.server.item.ContributionStatus;
+import nu.fgv.spexgram.server.item.Item;
 import nu.fgv.spexgram.server.item.ItemRepository;
 import nu.fgv.spexgram.server.spex.SpexService;
+import nu.fgv.spexgram.server.util.error.BadRequestException;
 import nu.fgv.spexgram.server.visibility.Viewer;
 import nu.fgv.spexgram.server.visibility.ViewerService;
 import nu.fgv.spexgram.server.visibility.Visibility;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 import static nu.fgv.spexgram.server.util.TestUuids.uuid;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Memories of spex whose premiere is near today's date, and the places of albums, as the explore page shows them.
+ * Memories of spex whose premiere is near today's date, the places of albums, as the explore page shows them, and
+ * publishing unpublished albums in bulk after an import.
  *
  * @author Anders Jacobsson
  * @since 1.0
@@ -51,6 +70,7 @@ import static org.mockito.Mockito.when;
 class AlbumServiceTest {
 
     private static final Viewer MEMBER = new Viewer(Viewer.Kind.USER, TestCallers.viewer());
+    private static final Viewer EDITOR = new Viewer(Viewer.Kind.EDITOR, TestCallers.editor());
 
     @Mock
     private AlbumRepository repository;
@@ -137,5 +157,104 @@ class AlbumServiceTest {
                 album(4, "D", "Lisebergshallen"), album(5, "E", " ")));
 
         assertThat(service.places()).containsExactly(new AlbumDtos.PlaceDto("Kårhuset", 3), new AlbumDtos.PlaceDto("Lisebergshallen", 1));
+    }
+
+    private static Album unpublished(final long id, final String title) {
+        final Album album = album(id, title, "Kårhuset");
+
+        album.setVisibility(Visibility.UNPUBLISHED);
+        return album;
+    }
+
+    private static Item item(final long id, final Visibility visibility, final @Nullable ContributionStatus contribution) {
+        final Item item = new Item();
+
+        item.setId(id);
+        item.setVisibility(visibility);
+        item.setContributionStatus(contribution);
+        return item;
+    }
+
+    @Test
+    void publishingAnAlbumPublishesItsUnpublishedItemsButLeavesContributionsReportedAndPublishedItemsAsTheyAre() {
+        final Album album = unpublished(1, "Föreställningsbilder");
+        final Item imported = item(11, Visibility.UNPUBLISHED, null);
+        final Item waiting = item(12, Visibility.UNPUBLISHED, ContributionStatus.WAITING);
+        final Item reported = item(13, Visibility.UNPUBLISHED, null);
+        final Item members = item(14, Visibility.MEMBERS, null);
+
+        when(viewerService.current()).thenReturn(EDITOR);
+        when(repository.findByUuid(album.getUuid())).thenReturn(Optional.of(album));
+        when(itemRepository.findByAlbumAndTrashedAtIsNull(album)).thenReturn(List.of(imported, waiting, reported, members));
+        when(itemRepository.findHiddenByOpenReports(anyCollection())).thenReturn(Set.of(13L));
+
+        assertThat(service.publish(List.of(album.getUuid(), album.getUuid()), Visibility.PUBLIC))
+                .isEqualTo(new AlbumDtos.AlbumsPublishResult(1, 1));
+        assertThat(album.getVisibility()).isEqualTo(Visibility.PUBLIC);
+        assertThat(imported.getVisibility()).isEqualTo(Visibility.PUBLIC);
+        assertThat(waiting.getVisibility()).isEqualTo(Visibility.UNPUBLISHED);
+        assertThat(reported.getVisibility()).isEqualTo(Visibility.UNPUBLISHED);
+        assertThat(members.getVisibility()).isEqualTo(Visibility.MEMBERS);
+        verify(auditService).record(eq("VISIBILITY"), eq("ALBUM"), eq(album.getUuid()), any());
+    }
+
+    @Test
+    void albumsAlreadyPublishedTrashedOrSuggestedAreLeftAsTheyAre() {
+        final Album published = album(1, "Publicerat", "Kårhuset");
+        final Album trashed = unpublished(2, "Kastat");
+        final Album suggested = unpublished(3, "Kräftskivan");
+        final Album waiting = unpublished(4, "Rephelg");
+
+        trashed.setTrashedAt(Instant.parse("2026-11-01T10:00:00Z"));
+        suggested.setSuggestedBy("medlem");
+        when(viewerService.current()).thenReturn(EDITOR);
+        for (final Album album : List.of(published, trashed, suggested)) {
+            when(repository.findByUuid(album.getUuid())).thenReturn(Optional.of(album));
+        }
+        when(repository.findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNull(eq(Visibility.UNPUBLISHED), any(Sort.class)))
+                .thenReturn(List.of(waiting));
+
+        assertThat(service.publish(List.of(published.getUuid(), trashed.getUuid(), suggested.getUuid()), Visibility.MEMBERS))
+                .isEqualTo(new AlbumDtos.AlbumsPublishResult(0, 0));
+        assertThat(trashed.getVisibility()).isEqualTo(Visibility.UNPUBLISHED);
+        assertThat(suggested.getVisibility()).isEqualTo(Visibility.UNPUBLISHED);
+        assertThat(suggested.getSuggestedBy()).isEqualTo("medlem");
+        verify(auditService, never()).record(anyString(), anyString(), any(UUID.class), any());
+
+        // Without ids, every album waiting to be published
+        assertThat(service.publish(null, Visibility.MEMBERS)).isEqualTo(new AlbumDtos.AlbumsPublishResult(1, 0));
+        assertThat(waiting.getVisibility()).isEqualTo(Visibility.MEMBERS);
+        verify(auditService, times(1)).record(anyString(), anyString(), any(UUID.class), any());
+    }
+
+    @Test
+    void onlyEditorsPublishInBulkForMembersOrThePublicAndAtMostAThousandAtATime() {
+        assertThatThrownBy(() -> service.publish(null, Visibility.MEMBERS)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(service::toPublish).isInstanceOf(AccessDeniedException.class);
+
+        when(viewerService.current()).thenReturn(EDITOR);
+        assertThatThrownBy(() -> service.publish(null, Visibility.UNPUBLISHED)).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.publish(Collections.nCopies(AlbumService.MAX_BULK + 1, uuid(1)), Visibility.MEMBERS))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void theAlbumsToPublishTellHowManyItemsArePublishedWithThemAndHowManyWaitForTheirOwnReview() {
+        final Album album = unpublished(1, "Föreställningsbilder");
+
+        when(viewerService.current()).thenReturn(EDITOR);
+        when(repository.findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNull(eq(Visibility.UNPUBLISHED), any(Sort.class)))
+                .thenReturn(List.of(album));
+        when(itemRepository.findByAlbumAndTrashedAtIsNull(album)).thenReturn(List.of(
+                item(11, Visibility.UNPUBLISHED, null), item(12, Visibility.UNPUBLISHED, null),
+                item(13, Visibility.UNPUBLISHED, ContributionStatus.WAITING), item(14, Visibility.UNPUBLISHED, null),
+                item(15, Visibility.MEMBERS, null)));
+        when(itemRepository.findHiddenByOpenReports(anyCollection())).thenReturn(Set.of(14L));
+
+        assertThat(service.toPublish()).singleElement().satisfies(toPublish -> {
+            assertThat(toPublish.album().title()).isEqualTo("Föreställningsbilder");
+            assertThat(toPublish.items()).isEqualTo(2);
+            assertThat(toPublish.held()).isEqualTo(2);
+        });
     }
 }
