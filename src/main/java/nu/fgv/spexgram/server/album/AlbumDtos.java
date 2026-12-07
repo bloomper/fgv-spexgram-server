@@ -113,4 +113,21 @@ public final class AlbumDtos {
      */
     public record AlbumVisibilityResult(AlbumDto album, int skipped) {
     }
+
+    /**
+     * An unpublished album waiting to be published, e.g. after an import.
+     *
+     * @param items how many of its unpublished items are published with it
+     * @param held  how many of its unpublished items are left as they are: contributions waiting for review and items
+     *              an open report hides
+     */
+    public record AlbumToPublish(AlbumDto album, int items, int held) {
+    }
+
+    /**
+     * @param albums how many albums were published
+     * @param items  how many of their items were published with them
+     */
+    public record AlbumsPublishResult(int albums, int items) {
+    }
 }

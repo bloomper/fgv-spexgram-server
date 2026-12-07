@@ -63,6 +63,8 @@ Nothing in an unpublished or trashed album, and no trashed, unsorted, processing
 New albums start unpublished; editors' uploads start as members' items; contributions start unpublished, waiting for review.
 ``albumSetVisibility`` with ``items: true`` sets the album's items too; ``Album.visibilityCounts`` tells editors how many items would become public.
 Items an open report hides (5.5) keep their visibility through ``albumSetVisibility`` and ``itemsUpdate`` until the report is handled; both answer how many they ``skipped``.
+After an import, many albums wait to be published: ``albumsToPublish`` lists the unpublished albums outside the trash that are not members' suggestions, with how many of their unpublished items would be published with them and how many are ``held`` (contributions waiting for review and items an open report hides, which have their own review).
+``albumsPublish(ids, visibility)`` publishes the albums given, or without ids all of them, for members (the default) or the public, each with its unpublished items as ``albumSetVisibility`` does; items already published keep their visibility. It answers how many albums and items it published.
 
 Every service resolves the viewer and filters what it returns; GraphQL operations hold no rules of their own.
 Visitors never get an uploader, a position or an original; members get positions unless admins hide them (``Settings.showPositions``) and originals only when admins allow it (``Settings.userDownloadsOriginals``, ``Limits.canDownloadOriginals``).

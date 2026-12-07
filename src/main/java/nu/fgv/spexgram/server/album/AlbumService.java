@@ -25,7 +25,9 @@ import nu.fgv.spexgram.server.album.AlbumDtos.AlbumFilter;
 import nu.fgv.spexgram.server.album.AlbumDtos.AlbumInput;
 import nu.fgv.spexgram.server.album.AlbumDtos.AlbumPage;
 import nu.fgv.spexgram.server.album.AlbumDtos.AlbumSpexDto;
+import nu.fgv.spexgram.server.album.AlbumDtos.AlbumToPublish;
 import nu.fgv.spexgram.server.album.AlbumDtos.AlbumVisibilityResult;
+import nu.fgv.spexgram.server.album.AlbumDtos.AlbumsPublishResult;
 import nu.fgv.spexgram.server.album.AlbumDtos.CategoryDto;
 import nu.fgv.spexgram.server.album.AlbumDtos.PlaceDto;
 import nu.fgv.spexgram.server.audit.AuditService;
@@ -91,6 +93,10 @@ public class AlbumService {
      * The largest page for editors, whose album pickers list every album.
      */
     static final int MAX_EDITOR_PAGE = 500;
+    /**
+     * The most albums one call publishes by id.
+     */
+    static final int MAX_BULK = 1000;
     private static final int MAX_TEXT = 255;
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("dateFrom").nullsLast(), Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
@@ -504,31 +510,99 @@ public class AlbumService {
     @Transactional
     public AlbumVisibilityResult setVisibility(final UUID id, final Visibility visibility, final boolean items) {
         final Album album = editable(id);
-        int skipped = 0;
+        final ItemsToChange change = items ? itemsToChange(album, false) : ItemsToChange.NONE;
 
+        changeVisibility(album, visibility, change.items(), items ? "audit.album.visibilityWithItems" : "audit.album.visibility");
+        return new AlbumVisibilityResult(toDto(album), change.hidden());
+    }
+
+    /**
+     * EDITOR. Unpublished albums waiting to be published, e.g. after an import: outside the trash and not a member's
+     * suggestion waiting for review (that is reviewed as a suggestion), newest first.
+     */
+    @Transactional(readOnly = true)
+    public List<AlbumToPublish> toPublish() {
+        viewerService.current().requireEditor();
+        return repository.findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNull(Visibility.UNPUBLISHED, NEWEST_FIRST).stream()
+                .map(album -> {
+                    final ItemsToChange change = itemsToChange(album, true);
+
+                    return new AlbumToPublish(toDto(album), change.items().size(), change.hidden() + change.waiting());
+                })
+                .toList();
+    }
+
+    /**
+     * EDITOR. Publishes the albums given, or without ids every album {@link #toPublish()} lists, for members or the
+     * public, each with its unpublished items as {@link #setVisibility(UUID, Visibility, boolean)} sets them (audit
+     * log). Contributions waiting for review and items an open report hides are left to their own review, items
+     * already published keep their visibility, and albums already published, trashed or suggested are left as they
+     * are. Returns how many albums and items were published.
+     */
+    @Transactional
+    public AlbumsPublishResult publish(final @Nullable List<UUID> ids, final Visibility visibility) {
+        viewerService.current().requireEditor();
+        if (visibility == Visibility.UNPUBLISHED) {
+            throw new BadRequestException("error.album.publishUnpublished");
+        }
+        if (ids != null && ids.size() > MAX_BULK) {
+            throw new BadRequestException("error.album.tooMany", MAX_BULK);
+        }
+
+        final List<Album> albums = ids == null
+                ? repository.findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNull(Visibility.UNPUBLISHED, NEWEST_FIRST)
+                : ids.stream().distinct()
+                .map(id -> repository.findByUuid(id).orElseThrow(() -> new ResourceNotFoundException(Album.class, id)))
+                .toList();
+        int published = 0;
+        int items = 0;
+
+        for (final Album album : albums) {
+            if (album.getVisibility() == Visibility.UNPUBLISHED && album.getTrashedAt() == null && album.getSuggestedBy() == null) {
+                final ItemsToChange change = itemsToChange(album, true);
+
+                changeVisibility(album, visibility, change.items(), "audit.album.publish");
+                published++;
+                items += change.items().size();
+            }
+        }
+        return new AlbumsPublishResult(published, items);
+    }
+
+    /**
+     * The album's items outside the trash, or only its unpublished ones, that a change of the album's visibility
+     * reaches: not contributions waiting for review, nor items an open report hides until it is handled.
+     *
+     * @param hidden  how many an open report hides
+     * @param waiting how many are contributions waiting for review
+     */
+    private record ItemsToChange(List<Item> items, int hidden, int waiting) {
+
+        static final ItemsToChange NONE = new ItemsToChange(List.of(), 0, 0);
+    }
+
+    private ItemsToChange itemsToChange(final Album album, final boolean unpublishedOnly) {
+        final List<Item> candidates = itemRepository.findByAlbumAndTrashedAtIsNull(album).stream()
+                .filter(item -> !unpublishedOnly || item.getVisibility() == Visibility.UNPUBLISHED)
+                .toList();
+        final List<Item> reviewed = candidates.stream()
+                .filter(item -> item.getContributionStatus() != ContributionStatus.WAITING)
+                .toList();
+        final Set<Long> hidden = reviewed.isEmpty() ? Set.of() : itemRepository.findHiddenByOpenReports(reviewed);
+
+        return new ItemsToChange(reviewed.stream().filter(item -> !hidden.contains(item.getId())).toList(),
+                hidden.size(), candidates.size() - reviewed.size());
+    }
+
+    private void changeVisibility(final Album album, final Visibility visibility, final List<Item> items, final String auditKey) {
         album.setVisibility(visibility);
         if (visibility != Visibility.UNPUBLISHED) {
             // Publishing ends a suggestion's waiting
             album.setSuggestedBy(null);
         }
-        if (items) {
-            final List<Item> changed = itemRepository.findByAlbumAndTrashedAtIsNull(album).stream()
-                    .filter(item -> item.getContributionStatus() != ContributionStatus.WAITING)
-                    .toList();
-            final Set<Long> hidden = changed.isEmpty() ? Set.of() : itemRepository.findHiddenByOpenReports(changed);
-
-            for (final Item item : changed) {
-                if (hidden.contains(item.getId())) {
-                    skipped++;
-                } else {
-                    item.setVisibility(visibility);
-                }
-            }
-        }
+        items.forEach(item -> item.setVisibility(visibility));
         auditService.record("VISIBILITY", "ALBUM", album.getUuid(),
-                StoredText.of(items ? "audit.album.visibilityWithItems" : "audit.album.visibility", album.getTitle(),
-                        StoredText.of("audit.visibility." + visibility.name())));
-        return new AlbumVisibilityResult(toDto(album), skipped);
+                StoredText.of(auditKey, album.getTitle(), StoredText.of("audit.visibility." + visibility.name())));
     }
 
 
