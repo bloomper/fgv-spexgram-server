@@ -495,7 +495,7 @@ public class ItemService {
     /**
      * Moves the item to the album; it stops being its old album's cover.
      */
-    static void moveTo(final Item item, final Album album) {
+    public static void moveTo(final Item item, final Album album) {
         final Album old = item.getAlbum();
 
         if (old != null && !old.getId().equals(album.getId()) && item.getId().equals(old.getCoverItemId())) {

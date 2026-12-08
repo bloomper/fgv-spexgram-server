@@ -44,6 +44,7 @@ import org.springframework.stereotype.Controller;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.UUID;
 
@@ -59,8 +60,11 @@ public class AlbumGraphqlApi {
     private final AlbumService service;
     private final ItemService itemService;
     private final SpexService spexService;
+    private final AlbumRestructuring restructuring;
 
-    public AlbumGraphqlApi(final AlbumService service, final ItemService itemService, final SpexService spexService) {
+    public AlbumGraphqlApi(final AlbumService service, final ItemService itemService, final SpexService spexService,
+                           final AlbumRestructuring restructuring) {
+        this.restructuring = restructuring;
         this.service = service;
         this.itemService = itemService;
         this.spexService = spexService;
@@ -168,6 +172,22 @@ public class AlbumGraphqlApi {
     @MutationMapping
     public AlbumsPublishResult albumsPublish(@Argument final @Nullable List<UUID> ids, @Argument final @Nullable Visibility visibility) {
         return service.publish(ids, visibility == null ? Visibility.MEMBERS : visibility);
+    }
+
+    public record AlbumMergeResultDto(AlbumDto album, int moved, int trashed) {
+    }
+
+    @MutationMapping
+    public AlbumMergeResultDto albumsMerge(@Argument final UUID targetId, @Argument final List<UUID> sourceIds) {
+        final AlbumRestructuring.MergeResult result = restructuring.merge(targetId, sourceIds);
+
+        return new AlbumMergeResultDto(Objects.requireNonNull(service.album(result.albumId())), result.moved(), result.trashed());
+    }
+
+    @MutationMapping
+    public AlbumDto albumSplit(@Argument final UUID id, @Argument final List<UUID> itemIds, @Argument final String title,
+                               @Argument final @Nullable UUID kindId) {
+        return Objects.requireNonNull(service.album(restructuring.split(id, itemIds, title, kindId)));
     }
 
     @MutationMapping
