@@ -89,6 +89,10 @@ type Mutation {
     albumSetVisibility(id: ID!, visibility: Visibility!, items: Boolean = false): AlbumVisibilityResult!
     "EDITOR. Publishes the albums given (at most 1000), or without ids every album albumsToPublish lists, for members or the public, each with its unpublished items as albumSetVisibility sets them (audit log). Contributions waiting for review and items an open report hides are left to their own review, items already published keep their visibility, and albums already published, trashed or suggested are left as they are."
     albumsPublish(ids: [ID!], visibility: Visibility = MEMBERS): AlbumsPublishResult!
+    "EDITOR. Merges albums into the target: all their items move into it (the files stay in Immich) and keep their own visibility. The target keeps its own fields and gets those it lacks: its dates span all the albums, the spex are added, and it takes the cover of the first other album that has one when it has none. The other albums are put in the trash, where they can be restored. Albums that are members' suggestions waiting for review are refused."
+    albumsMerge(targetId: ID!, sourceIds: [ID!]!): AlbumMergeResult!
+    "EDITOR. Moves the items given into a new, unpublished album about the same spex, on the same dates and place, of the kind given (the album's own by default). At least one item must stay. Returns the new album."
+    albumSplit(id: ID!, itemIds: [ID!]!, title: String!, kindId: ID): Album!
     "EDITOR. One of the album's items; null for the first."
     albumSetCover(id: ID!, itemId: ID): Album!
     "EDITOR. Its items go with it."
@@ -306,6 +310,15 @@ type AlbumToPublish {
     items: Int!
     "Its unpublished items that are left as they are: contributions waiting for review and items an open report hides."
     held: Int!
+}
+
+type AlbumMergeResult {
+    "The album the others were merged into."
+    album: Album!
+    "How many items were moved into it."
+    moved: Int!
+    "How many albums were put in the trash."
+    trashed: Int!
 }
 
 type AlbumsPublishResult {
