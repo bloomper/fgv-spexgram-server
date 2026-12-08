@@ -64,6 +64,13 @@ public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificat
     List<Item> findByUploadedBySubjectAndContributionStatusIsNotNullOrderByCreatedAtDesc(String subject);
 
     /**
+     * How many items outside the trash each album has of each visibility of their own, as rows of the album's uuid, the
+     * visibility and the count; one query for any number of albums.
+     */
+    @Query("SELECT a.uuid, i.visibility, COUNT(i) FROM Item i JOIN i.album a WHERE a.uuid IN :albumIds AND i.trashedAt IS NULL GROUP BY a.uuid, i.visibility")
+    List<Object[]> countVisibilityByAlbum(@Param("albumIds") Collection<UUID> albumIds);
+
+    /**
      * The items among these that an open report hides, which keep their visibility until it is handled.
      */
     @Query("SELECT DISTINCT r.item.id FROM Report r WHERE r.status = nu.fgv.spexgram.server.report.Report.Status.OPEN AND r.hiddenFrom IS NOT NULL AND r.item IN :items")

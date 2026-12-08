@@ -140,9 +140,13 @@ public class AlbumGraphqlApi {
         return itemService.albumItems(album.id(), page == null ? 0 : page, size == null ? 100 : size);
     }
 
-    @SchemaMapping(typeName = "Album", field = "visibilityCounts")
-    public List<VisibilityCount> visibilityCounts(final AlbumDto album) {
-        return itemService.visibilityCounts(album.id());
+    @BatchMapping(typeName = "Album", field = "visibilityCounts")
+    public Map<AlbumDto, List<VisibilityCount>> visibilityCounts(final List<AlbumDto> albums) {
+        final Map<UUID, List<VisibilityCount>> counts = itemService.visibilityCounts(albums.stream().map(AlbumDto::id).toList());
+        final Map<AlbumDto, List<VisibilityCount>> result = new LinkedHashMap<>();
+
+        albums.forEach(album -> result.put(album, counts.getOrDefault(album.id(), List.of())));
+        return result;
     }
 
     @MutationMapping

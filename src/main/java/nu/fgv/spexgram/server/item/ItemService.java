@@ -288,20 +288,35 @@ public class ItemService {
     }
 
     /**
-     * How many items outside the trash of the album have each visibility of their own, for editors.
+     * How many items outside the trash of each album have each visibility of their own, for editors: a fixed number of
+     * queries for any number of albums.
      */
     @Transactional(readOnly = true)
-    public List<VisibilityCount> visibilityCounts(final UUID albumId) {
+    public Map<UUID, List<VisibilityCount>> visibilityCounts(final Collection<UUID> albumIds) {
         viewerService.current().requireEditor();
 
-        final Album album = albumRepository.findByUuid(albumId).orElseThrow(() -> new ResourceNotFoundException(Album.class, albumId));
-        final Map<Visibility, Integer> counts = new EnumMap<>(Visibility.class);
+        final Map<UUID, Map<Visibility, Integer>> counts = new HashMap<>();
 
-        for (final Visibility visibility : Visibility.values()) {
-            counts.put(visibility, 0);
+        // Every album has every visibility, with 0 for none; one query for the whole page of albums
+        albumIds.forEach(id -> {
+            final Map<Visibility, Integer> perVisibility = new EnumMap<>(Visibility.class);
+
+            for (final Visibility visibility : Visibility.values()) {
+                perVisibility.put(visibility, 0);
+            }
+            counts.put(id, perVisibility);
+        });
+        if (!albumIds.isEmpty()) {
+            for (final Object[] row : repository.countVisibilityByAlbum(albumIds)) {
+                counts.get((UUID) row[0]).put((Visibility) row[1], ((Number) row[2]).intValue());
+            }
         }
-        repository.findByAlbumAndTrashedAtIsNull(album).forEach(item -> counts.merge(item.getVisibility(), 1, Integer::sum));
-        return counts.entrySet().stream().map(entry -> new VisibilityCount(entry.getKey(), entry.getValue())).toList();
+
+        final Map<UUID, List<VisibilityCount>> result = new LinkedHashMap<>();
+
+        counts.forEach((id, perVisibility) -> result.put(id,
+                perVisibility.entrySet().stream().map(entry -> new VisibilityCount(entry.getKey(), entry.getValue())).toList()));
+        return result;
     }
 
     /**
