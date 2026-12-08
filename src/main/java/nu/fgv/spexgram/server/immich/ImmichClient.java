@@ -308,7 +308,9 @@ public class ImmichClient {
         String cursor = null;
 
         do {
-            final JsonNode page = search(new MetadataSearch(PAGE, cursor, null, true)).path("assets");
+            // An empty filter, not none: without a filter Immich answers in its old page mode, which has no cursor, so the
+            // loop would stop after the first page and every asset past the first thousand would look missing
+            final JsonNode page = search(new MetadataSearch(PAGE, cursor, Map.of(), true)).path("assets");
 
             for (final JsonNode asset : page.path("items")) {
                 consumer.accept(Asset.of(asset));
