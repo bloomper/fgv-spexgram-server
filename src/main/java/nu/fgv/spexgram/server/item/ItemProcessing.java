@@ -238,13 +238,27 @@ public class ItemProcessing {
         immichClient.forEachAsset(asset -> inImmich.add(asset.id()));
         transactionTemplate.executeWithoutResult(_ -> {
             int missing = 0;
+            int found = 0;
 
             for (final Item item : repository.findAll()) {
-                if (item.getImmichAssetId() != null && !inImmich.contains(item.getImmichAssetId()) && item.getFailure() != ItemFailure.MISSING
-                        && changedBefore(item, started)) {
-                    fail(item, ItemFailure.MISSING);
-                    missing++;
+                if (item.getImmichAssetId() == null || !changedBefore(item, started)) {
+                    continue;
                 }
+                if (!inImmich.contains(item.getImmichAssetId())) {
+                    if (item.getFailure() != ItemFailure.MISSING) {
+                        fail(item, ItemFailure.MISSING);
+                        missing++;
+                    }
+                } else if (item.getFailure() == ItemFailure.MISSING) {
+                    // Immich has it after all (it was wrongly listed as missing): the poll looks at it again
+                    item.setStatus(ItemStatus.PROCESSING);
+                    item.setFailure(null);
+                    item.setProcessingSince(clock.instant());
+                    found++;
+                }
+            }
+            if (found > 0) {
+                log.warn("{} items marked missing were in Immich after all; they are processed again", found);
             }
             if (missing > 0) {
                 log.warn("{} items' files are missing in Immich", missing);
