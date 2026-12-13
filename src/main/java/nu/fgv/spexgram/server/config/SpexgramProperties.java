@@ -43,6 +43,7 @@ public record SpexgramProperties(String timeZone,
                                  Turnstile turnstile,
                                  Mail mail,
                                  Spexipedia spexipedia,
+                                 Spexregister spexregister,
                                  Data data) {
 
     /**
@@ -102,6 +103,15 @@ public record SpexgramProperties(String timeZone,
      * @param syncEnabled whether to follow its change feed
      */
     public record Spexipedia(String graphqlUrl, String webUrl, boolean syncEnabled) {
+    }
+
+    /**
+     * @param graphqlUrl    Spexregister's GraphQL API, e.g. {@code http://spexregister-api:8080/api/graphql}, asked with
+     *                      {@code MEDIA} which spex a member was active in; empty for none, and then albums for those
+     *                      active in their spex are seen by editors only
+     * @param participation how long the answer for a member is kept
+     */
+    public record Spexregister(String graphqlUrl, Duration participation) {
     }
 
     public record Data(boolean importSampleData, String sampleDataSize) {

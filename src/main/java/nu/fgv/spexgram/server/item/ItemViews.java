@@ -18,6 +18,7 @@
 package nu.fgv.spexgram.server.item;
 
 import nu.fgv.spexgram.server.album.Album;
+import nu.fgv.spexgram.server.album.SpexRef;
 import nu.fgv.spexgram.server.item.ItemDtos.ItemDto;
 import nu.fgv.spexgram.server.item.ItemDtos.MediaDto;
 import nu.fgv.spexgram.server.media.MediaSigner;
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -68,6 +70,9 @@ public class ItemViews {
         if (viewer.kind() == Viewer.Kind.VISITOR) {
             return album.getVisibility() == Visibility.PUBLIC;
         }
+        if (album.getVisibility() == Visibility.PARTICIPANTS) {
+            return viewer.sees(Visibility.PARTICIPANTS, spexIds(album));
+        }
         return album.getVisibility() != Visibility.UNPUBLISHED
                 || (viewer.subject() != null && viewer.subject().equals(album.getSuggestedBy()));
     }
@@ -88,7 +93,11 @@ public class ItemViews {
         if (isOwnWaitingContribution(item, viewer)) {
             return true;
         }
-        return item.getStatus() == ItemStatus.READY && viewer.sees(item.effectiveVisibility());
+        return item.getStatus() == ItemStatus.READY && viewer.sees(item.effectiveVisibility(), spexIds(album));
+    }
+
+    private static List<UUID> spexIds(final Album album) {
+        return album.getSpex().stream().map(SpexRef::getId).toList();
     }
 
     private static boolean isOwnWaitingContribution(final Item item, final Viewer viewer) {

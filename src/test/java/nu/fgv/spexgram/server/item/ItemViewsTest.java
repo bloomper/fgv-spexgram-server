@@ -89,7 +89,7 @@ class ItemViewsTest {
     void setUp() {
         final SpexgramProperties properties = new SpexgramProperties(null, null, null, null, null,
                 new SpexgramProperties.Media("https://media.example.org", "secret", Duration.ofHours(4), null, null),
-                null, null, null, null, null);
+                null, null, null, null, null, null);
 
         lenient().when(settingsService.current()).thenReturn(settings);
         views = new ItemViews(new MediaSigner(properties, new TestClock(Instant.parse("2026-11-05T10:00:00Z"))), settingsService);

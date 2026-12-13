@@ -165,6 +165,10 @@ spexgram:
     graphql-url: ${API_SPEXIPEDIA_GRAPHQL_URL:https://api.spexipedia.fgv.local.nu:8443/api/graphql}
     web-url: ${SPEXIPEDIA_WEB_URL:}
     sync-enabled: ${API_SPEXIPEDIA_SYNC_ENABLED:true}
+  spexregister:
+    # Asked (role MEDIA) which spex a member was active in, for albums shown only to those active in their spex
+    graphql-url: ${API_SPEXREGISTER_GRAPHQL_URL:https://api.register.fgv.local.nu:8443/api/graphql}
+    participation: 10m
   data:
     import-sample-data: ${API_IMPORT_SAMPLE_DATA:false}
     sample-data-size: ${API_SAMPLE_DATA_SIZE:small}

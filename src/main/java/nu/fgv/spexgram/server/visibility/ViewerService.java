@@ -21,6 +21,8 @@ import nu.fgv.spexgram.server.user.Caller;
 import nu.fgv.spexgram.server.user.CallerService;
 import org.springframework.stereotype.Service;
 
+import java.util.Set;
+
 /**
  * Resolves the viewer of the current request and records members as users.
  *
@@ -31,9 +33,11 @@ import org.springframework.stereotype.Service;
 public class ViewerService {
 
     private final CallerService callerService;
+    private final ParticipationService participationService;
 
-    public ViewerService(final CallerService callerService) {
+    public ViewerService(final CallerService callerService, final ParticipationService participationService) {
         this.callerService = callerService;
+        this.participationService = participationService;
     }
 
     static Viewer.Kind kindOf(final Caller caller) {
@@ -52,7 +56,10 @@ public class ViewerService {
     public Viewer current() {
         return callerService.currentIfAny()
                 .map(caller -> {
-                    final Viewer viewer = new Viewer(kindOf(caller), caller);
+                    final Viewer.Kind kind = kindOf(caller);
+                    // Editors see every album anyway; only members are asked about
+                    final Viewer viewer = new Viewer(kind, caller,
+                            kind == Viewer.Kind.USER ? participationService.spexOf(caller.subject()) : Set.of());
 
                     if (viewer.isMember()) {
                         callerService.record(caller);

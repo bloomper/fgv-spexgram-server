@@ -108,6 +108,7 @@ public abstract class AbstractIntegrationTest {
     protected static final String CLIENT_ID = "fgv-spexgram";
     protected static final String MCP_CLIENT_ID = "fgv-spexgram-mcp";
     protected static final String SPEX_ID = "00000000-0000-7000-8000-000000000001";
+    protected static final String SPEXREGISTER_GRAPHQL = "/spexregister/api/graphql";
     protected static final String IMMICH_VERSION = "v3.4.1";
     protected static final WireMockServer WIREMOCK = new WireMockServer(options().dynamicPort());
     protected static final Path DATA = Path.of("build/integrationtest-data").toAbsolutePath();
@@ -171,6 +172,7 @@ public abstract class AbstractIntegrationTest {
         registry.add("spexgram.spexipedia.graphql-url", () -> WIREMOCK.baseUrl() + "/api/graphql");
         // Tests pull the feed themselves
         registry.add("spexgram.spexipedia.sync-enabled", () -> "false");
+        registry.add("spexgram.spexregister.graphql-url", () -> WIREMOCK.baseUrl() + SPEXREGISTER_GRAPHQL);
         registry.add("spexgram.turnstile.verify-url", () -> WIREMOCK.baseUrl() + "/turnstile/v0/siteverify");
         registry.add("spring.mail.host", () -> "localhost");
         registry.add("spring.mail.port", () -> SMTP_PORT);
@@ -368,8 +370,8 @@ public abstract class AbstractIntegrationTest {
     }
 
     /**
-     * Spexipedia answering with spex {@value #SPEX_ID}, Cleopatra 2024, and Turnstile accepting every token but
-     * {@code bad}.
+     * Spexipedia answering with spex {@value #SPEX_ID}, Cleopatra 2024, Spexregister saying that nobody was active in
+     * any spex, and Turnstile accepting every token but {@code bad}.
      */
     protected static void stubsUp() {
         WIREMOCK.resetAll();
@@ -379,6 +381,7 @@ public abstract class AbstractIntegrationTest {
                         {"data": {"spex": {"id": "00000000-0000-7000-8000-000000000001", "year": "2024", "title": "Cleopatra", "revival": false,
                                            "retired": false, "parent": null, "poster": null,
                                            "category": {"id": "00000000-0000-7000-8000-000000000002", "name": "Chalmersspexet"}}}}""")));
+        activeIn();
         WIREMOCK.stubFor(post(urlEqualTo("/turnstile/v0/siteverify"))
                 .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("{\"success\": true, \"hostname\": \"spexgram.test\"}")));
         WIREMOCK.stubFor(post(urlEqualTo("/turnstile/v0/siteverify"))
@@ -387,6 +390,18 @@ public abstract class AbstractIntegrationTest {
         WIREMOCK.stubFor(post(urlEqualTo("/turnstile/v0/siteverify"))
                 .withRequestBody(containing("response=bad"))
                 .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("{\"success\": false}")));
+    }
+
+    /**
+     * Spexregister answering that every member was active in these spex (role {@code MEDIA}).
+     */
+    protected static void activeIn(final String... spexIds) {
+        final String ids = java.util.Arrays.stream(spexIds).map(id -> "\"" + id + "\"").collect(java.util.stream.Collectors.joining(", "));
+
+        WIREMOCK.stubFor(post(urlEqualTo(SPEXREGISTER_GRAPHQL))
+                .withRequestBody(containing("MediaUserSpex"))
+                .willReturn(aResponse().withHeader("Content-Type", "application/json")
+                        .withBody("{\"data\": {\"mediaUserSpex\": [" + ids + "]}}")));
     }
 
     @BeforeEach

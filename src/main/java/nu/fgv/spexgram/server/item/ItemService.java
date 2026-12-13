@@ -302,7 +302,10 @@ public class ItemService {
             final Map<Visibility, Integer> perVisibility = new EnumMap<>(Visibility.class);
 
             for (final Visibility visibility : Visibility.values()) {
-                perVisibility.put(visibility, 0);
+                // Only albums are for participants
+                if (visibility != Visibility.PARTICIPANTS) {
+                    perVisibility.put(visibility, 0);
+                }
             }
             counts.put(id, perVisibility);
         });
@@ -457,6 +460,9 @@ public class ItemService {
         final Viewer viewer = viewerService.current();
 
         viewer.requireEditor();
+        if (input.visibility() == Visibility.PARTICIPANTS) {
+            throw new BadRequestException("error.item.participants");
+        }
 
         final List<Item> items = editable(ids);
         final Album album = input.albumId() == null ? null : albumRepository.findByUuid(input.albumId())
