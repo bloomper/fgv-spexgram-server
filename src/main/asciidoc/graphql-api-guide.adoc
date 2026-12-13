@@ -79,6 +79,16 @@ A video is ``READY`` only once transcoded.
 A page open longer than its addresses last asks ``itemMedia(ids)`` for fresh ones: the items among the ids the viewer may see, at most 200, without rendering anything else again.
 Ask for the items again when a page has been open longer.
 
+[[photo_edits]]
+== Photo edits
+
+Editors turn, mirror and crop photos with ``itemEditPhoto(id, edit)``; ``itemPhotoEdit(id)`` gives a photo's edits and ``sourceUrl``, its preview without them, for editing it again.
+An edit is as the editor sees it: ``rotation`` clockwise (0, 90, 180 or 270), then ``mirrored`` left to right, then ``crop``, the part kept in fractions of what the turning and mirroring gave; no edits undo them.
+The edits are Immich's own (``/api/assets/<id>/edits``: the crop first, in pixels of the unedited photo, then the rotation, then the mirroring), which keep the original file as uploaded: originals and zips are never edited, thumbnails and previews are.
+Immich makes the edited thumbnails and preview in its ``editor`` queue.
+Until the queue is empty, ``Item.editPending`` is true for editors and everyone is shown the old ones; then the processing poll gives the item its new size and thumbhash and raises its revision, so its addresses change.
+Videos, GIFs and panoramas cannot be edited, nor photos still processing (``BAD_REQUEST``).
+
 [[uploads]]
 == Uploads, processing and contributions
 

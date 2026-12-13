@@ -18,12 +18,14 @@
 package nu.fgv.spexgram.server.immich;
 
 import nu.fgv.spexgram.server.AbstractIntegrationTest;
+import nu.fgv.spexgram.server.config.SpexgramProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
 
 import java.net.http.HttpClient;
 import java.nio.file.Files;
@@ -44,6 +46,8 @@ class ImmichBootstrapIntegrationTest extends AbstractIntegrationTest {
     private ImmichKeys keys;
     @Autowired
     private ImmichBootstrap bootstrap;
+    @Autowired
+    private SpexgramProperties properties;
 
     @Test
     void theKeysAreKeptAsFilesWithTheirPermissions() throws Exception {
@@ -92,5 +96,20 @@ class ImmichBootstrapIntegrationTest extends AbstractIntegrationTest {
         bootstrap.setUp();
 
         assertThat(keys.read(ImmichKeys.Purpose.API)).contains(before);
+    }
+
+    @Test
+    void immichRecognisesNeitherFacesNorText() {
+        final String token = immichClient.login(properties.immich().adminEmail(), properties.immich().adminPassword());
+
+        try {
+            final JsonNode machineLearning = immichClient.systemConfig(token).path("machineLearning");
+
+            assertThat(machineLearning.path("facialRecognition").path("enabled").asBoolean(true)).isFalse();
+            assertThat(machineLearning.path("ocr").path("enabled").asBoolean(true)).isFalse();
+            assertThat(machineLearning.path("clip").path("enabled").asBoolean(false)).isTrue();
+        } finally {
+            immichClient.logout(token);
+        }
     }
 }

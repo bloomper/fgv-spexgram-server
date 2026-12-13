@@ -131,7 +131,7 @@ services:
 
   # Immich on the project's network only; published on localhost:2283 for an API started from the IDE
   immich-server:
-    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-v3.4.1}
+    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-v3.4.2}
     restart: unless-stopped
     environment:
       <<: *immich-environment
@@ -152,7 +152,7 @@ services:
 
   # Search by content; needs a few GB of memory. Start it with --profile ml
   immich-machine-learning:
-    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-v3.4.1}
+    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-v3.4.2}
     profiles: [ ml ]
     restart: unless-stopped
     environment:

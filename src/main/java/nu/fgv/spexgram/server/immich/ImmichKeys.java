@@ -116,10 +116,12 @@ public class ImmichKeys {
      */
     public enum Purpose {
         /**
-         * The API's own: uploads, reading, editing and deleting assets, search, zips, Immich's jobs and status.
+         * The API's own: uploads, reading, changing and deleting assets, photos' edits, search, zips, Immich's jobs and
+         * status.
          */
         API("spexgram-api", "api.key", List.of("asset.read", "asset.view", "asset.download", "asset.upload",
-                "asset.update", "asset.delete", "job.create", "queue.read", "server.about", "server.storage")),
+                "asset.update", "asset.delete", "asset.edit.get", "asset.edit.create", "asset.edit.delete", "job.create",
+                "queue.read", "server.about", "server.storage")),
         /**
          * The media server's: reading thumbnails, previews, originals and videos only.
          */

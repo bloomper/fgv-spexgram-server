@@ -47,6 +47,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -279,8 +280,12 @@ public class ImmichClient {
      * The asset, or empty when Immich does not have it.
      */
     public Optional<Asset> asset(final UUID id) {
+        return assetJson(id).map(Asset::of);
+    }
+
+    private Optional<JsonNode> assetJson(final UUID id) {
         try {
-            return Optional.of(Asset.of(rest.get().uri("/assets/{id}", id).headers(apiKey()).retrieve().body(JsonNode.class)));
+            return Optional.ofNullable(rest.get().uri("/assets/{id}", id).headers(apiKey()).retrieve().body(JsonNode.class));
         } catch (final HttpClientErrorException e) {
             if (e.getStatusCode().value() == 400 || e.getStatusCode().value() == 404) {
                 return Optional.empty();
@@ -385,6 +390,70 @@ public class ImmichClient {
                 .retrieve().toBodilessEntity());
     }
 
+    /**
+     * The size of a photo as it is shown before any edits, its orientation taken into account: what a crop is measured
+     * in. Empty when Immich does not have the asset or knows no size.
+     */
+    public Optional<Size> sourceSize(final UUID id) {
+        return assetJson(id).flatMap(ImmichClient::sourceSize);
+    }
+
+    static Optional<Size> sourceSize(final JsonNode asset) {
+        final JsonNode exif = asset.path("exifInfo");
+        final int width = exif.path("exifImageWidth").asInt(0);
+        final int height = exif.path("exifImageHeight").asInt(0);
+
+        if (width <= 0 || height <= 0) {
+            return Optional.empty();
+        }
+        // As Immich's getDimensions: these orientations turn the photo a quarter
+        final boolean quarter = Set.of("5", "6", "7", "8", "90", "-90").contains(exif.path("orientation").asString(""));
+
+        return Optional.of(quarter ? new Size(height, width) : new Size(width, height));
+    }
+
+    /**
+     * The photo's edits, in the order Immich applies them.
+     */
+    public List<Edit> edits(final UUID id) {
+        final List<Edit> edits = new ArrayList<>();
+
+        for (final JsonNode edit : call(() -> rest.get().uri("/assets/{id}/edits", id).headers(apiKey()).retrieve().body(JsonNode.class)).path("edits")) {
+            final Map<String, Object> parameters = new LinkedHashMap<>();
+
+            edit.path("parameters").properties().forEach(entry ->
+                    parameters.put(entry.getKey(), entry.getValue().isNumber() ? entry.getValue().asInt() : entry.getValue().asString()));
+            edits.add(new Edit(edit.path("action").asString(), parameters));
+        }
+        return edits;
+    }
+
+    /**
+     * Replaces the photo's edits; Immich makes the edited thumbnails and preview in its {@code editor} queue, and keeps
+     * the original file as it was. No edits removes them.
+     *
+     * @throws ImmichRejectedException when Immich does not edit the asset, e.g. a video, GIF or panorama
+     */
+    public void edit(final UUID id, final List<Edit> edits) {
+        try {
+            if (edits.isEmpty()) {
+                rest.delete().uri("/assets/{id}/edits", id).headers(apiKey()).retrieve().toBodilessEntity();
+            } else {
+                rest.put().uri("/assets/{id}/edits", id).headers(apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(Map.of("edits", edits))
+                        .retrieve().toBodilessEntity();
+            }
+        } catch (final HttpClientErrorException e) {
+            if (e.getStatusCode().value() == 400) {
+                throw new ImmichRejectedException(message(e));
+            }
+            throw new ImmichUnavailableException(e);
+        } catch (final RestClientException e) {
+            throw new ImmichUnavailableException(e);
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------- status
 
     public List<Queue> queues() {
@@ -435,6 +504,17 @@ public class ImmichClient {
     }
 
     public record Storage(long used, long available, long size) {
+    }
+
+    public record Size(int width, int height) {
+    }
+
+    /**
+     * One of a photo's edits as Immich takes it: {@code crop} ({@code x}, {@code y}, {@code width}, {@code height} in
+     * pixels of the unedited photo, always first), {@code rotate} ({@code angle}: 0, 90, 180 or 270 clockwise) or
+     * {@code mirror} ({@code axis}: {@code horizontal} mirrors left to right, {@code vertical} top to bottom).
+     */
+    public record Edit(String action, Map<String, Object> parameters) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

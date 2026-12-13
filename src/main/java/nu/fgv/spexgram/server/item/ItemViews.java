@@ -155,7 +155,8 @@ public class ItemViews {
                 editor ? item.getTrashedAt() : null,
                 Objects.requireNonNull(item.getCreatedAt()),
                 item.getThumbhash(),
-                media(item, context));
+                media(item, context),
+                editor && item.getEditPendingSince() != null);
     }
 
     private @Nullable MediaDto media(final Item item, final Context context) {
@@ -171,8 +172,11 @@ public class ItemViews {
         // download originals. Spexipedia shows short videos on its pages, but only their browser versions.
         final boolean playable = item.isTranscoded() || context.originals() && context.viewer().kind() != Viewer.Kind.SPEXIPEDIA;
 
-        return new MediaDto(signer.sign(asset, MediaSigner.Variant.THUMBNAIL, expires),
-                signer.sign(asset, MediaSigner.Variant.PREVIEW, expires),
+        final int revision = item.getEditRevision();
+
+        // Only thumbnails and previews show a photo's edits: videos have none, and originals stay as uploaded
+        return new MediaDto(signer.sign(asset, revision, MediaSigner.Variant.THUMBNAIL, expires),
+                signer.sign(asset, revision, MediaSigner.Variant.PREVIEW, expires),
                 video && playable ? signer.sign(asset, MediaSigner.Variant.VIDEO, expires) : null,
                 context.originals() ? signer.sign(asset, MediaSigner.Variant.ORIGINAL, expires) : null,
                 expires);

@@ -110,14 +110,15 @@ Items in GraphQL come with ``Item.media``:
 
 [source]
 ----
-<media base URL>/a/<assetId>/<variant>/<expires>/<signature>
-signature = base64url(md5("<expires><assetId>/<variant> <API_MEDIA_SIGNING_KEY>")), without padding
+<media base URL>/a/<asset>/<variant>/<expires>/<signature>
+signature = base64url(md5("<expires><asset>/<variant> <API_MEDIA_SIGNING_KEY>")), without padding
 ----
 
-where the variant is ``thumbnail``, ``preview``, ``original`` or ``video``.
+where the variant is ``thumbnail``, ``preview``, ``original`` or ``video``, or ``source`` for editors editing a photo (the preview without its edits).
+The asset is Immich's asset id, followed by ``.<revision>`` once a photo has been edited (see xref:graphql-api-guide.adoc#photo_edits[Photo edits]): an edited photo gets addresses, and a place in every cache, of its own.
 Addresses are valid for at least four hours, until the next whole hour after that, so that a page loaded twice within the hour gets the same addresses.
 nginx's ``secure_link`` checks the signature: ``403 Forbidden`` for a wrong one, ``410 Gone`` when it has expired.
-It then asks Immich's matching endpoint (``/api/assets/<id>/thumbnail?size=thumbnail|preview``, ``/api/assets/<id>/original``, ``/api/assets/<id>/video/playback``) with a read-only API key, caches thumbnails and previews, and passes byte ranges for videos.
+It then asks Immich's matching endpoint (``/api/assets/<id>/thumbnail?size=thumbnail|preview&edited=true``, ``/api/assets/<id>/thumbnail?size=preview`` for ``source``, ``/api/assets/<id>/original``, ``/api/assets/<id>/video/playback``) with a read-only API key, caches thumbnails and previews by asset and revision, and passes byte ranges for videos.
 ``original`` is signed only for viewers who may download originals (``Limits.canDownloadOriginals``).
 The API and the media server share ``API_MEDIA_SIGNING_KEY``; its configuration is ``media/default.conf.template`` in https://github.com/bloomper/fgv-spexgram-deploy[fgv-spexgram-deploy].
 

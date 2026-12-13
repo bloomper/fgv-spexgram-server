@@ -38,6 +38,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 /**
  * Follows what Immich does with the files (section 8 of the spec): items are {@code PROCESSING} until Immich has made
@@ -58,6 +60,12 @@ public class ItemProcessing {
      * How long an asset Immich just got is left alone by the scans: its upload may not have made its item yet.
      */
     static final Duration SETTLE = Duration.ofMinutes(10);
+    /**
+     * How long a photo's edits may wait for Immich's {@code editor} queue before it gets new addresses anyway.
+     */
+    static final Duration EDIT_GIVE_UP = Duration.ofHours(1);
+    static final String EDITOR_QUEUE = "editor";
+    static final String VIDEO_QUEUE = "videoConversion";
 
     private final ItemRepository repository;
     private final ImmichClient immichClient;
@@ -98,18 +106,82 @@ public class ItemProcessing {
     }
 
     /**
-     * Checks every item Immich is processing.
+     * Checks every item Immich is processing, and photos whose edited thumbnails it is making.
      */
     @SchedulerLock(name = "processing-poll", lockAtMostFor = "PT10M")
     public void poll() {
-        final List<Item> processing = repository.findByStatus(ItemStatus.PROCESSING);
+        final BooleanSupplier transcoding = transcoding();
 
-        if (processing.isEmpty()) {
+        for (final Item item : repository.findByStatus(ItemStatus.PROCESSING)) {
+            refreshOne(item.getId(), transcoding);
+        }
+        followEdits();
+    }
+
+    /**
+     * Whether Immich's {@code videoConversion} queue has work, asked once and only when needed: a video waits there
+     * for as long as it takes, behind every video uploaded before it.
+     */
+    private BooleanSupplier transcoding() {
+        final AtomicReference<Boolean> busy = new AtomicReference<>();
+
+        return () -> {
+            if (busy.get() == null) {
+                busy.set(immichClient.queues().stream()
+                        .anyMatch(queue -> VIDEO_QUEUE.equals(queue.name()) && queue.active() + queue.waiting() > 0));
+            }
+            return busy.get();
+        };
+    }
+
+    /**
+     * Gives edited photos new media addresses once Immich's {@code editor} queue is empty, so that their edited
+     * thumbnails and previews are made: the media server caches by address, and a new address before then would keep
+     * the old picture. Their size and thumbhash change with the edits. Only photos edited before the queue was read are
+     * finished: one edited since may not be in it yet. After {@link #EDIT_GIVE_UP} they are finished anyway.
+     */
+    void followEdits() {
+        final List<Item> pending = repository.findByEditPendingSinceIsNotNull();
+
+        if (pending.isEmpty()) {
             return;
         }
 
-        for (final Item item : processing) {
-            refreshOne(item.getId());
+        final Instant checked = clock.instant();
+        final boolean done = immichClient.queues().stream()
+                .filter(queue -> EDITOR_QUEUE.equals(queue.name()))
+                .allMatch(queue -> queue.active() == 0 && queue.waiting() == 0);
+        final Instant givenUp = checked.minus(EDIT_GIVE_UP);
+
+        for (final Item item : pending) {
+            final Instant since = item.getEditPendingSince();
+
+            if (since == null || since.isAfter(checked) || !done && since.isAfter(givenUp)) {
+                continue;
+            }
+
+            final Optional<ImmichClient.Asset> asset = item.getImmichAssetId() == null ? Optional.empty() : immichClient.asset(item.getImmichAssetId());
+
+            try {
+                transactionTemplate.executeWithoutResult(_ -> {
+                    final Item current = repository.findById(item.getId()).orElse(null);
+
+                    if (current == null || current.getEditPendingSince() == null || current.getEditPendingSince().isAfter(checked)) {
+                        return;
+                    }
+                    asset.ifPresent(found -> {
+                        current.setWidth(found.width());
+                        current.setHeight(found.height());
+                        if (found.thumbhash() != null) {
+                            current.setThumbhash(found.thumbhash());
+                        }
+                    });
+                    current.setEditRevision(current.getEditRevision() + 1);
+                    current.setEditPendingSince(null);
+                });
+            } catch (final OptimisticLockingFailureException e) {
+                log.debug("Item {} changed while its edits were checked", item.getId());
+            }
         }
     }
 
@@ -118,13 +190,13 @@ public class ItemProcessing {
      */
     public void refresh(final Long itemId) {
         try {
-            refreshOne(itemId);
+            refreshOne(itemId, transcoding());
         } catch (final ImmichUnavailableException e) {
             log.debug("Could not check item {} in Immich", itemId, e);
         }
     }
 
-    private void refreshOne(final Long itemId) {
+    private void refreshOne(final Long itemId, final BooleanSupplier transcoding) {
         final Item snapshot = repository.findById(itemId).filter(item -> item.getStatus() == ItemStatus.PROCESSING).orElse(null);
 
         if (snapshot == null || snapshot.getImmichAssetId() == null) {
@@ -163,7 +235,9 @@ public class ItemProcessing {
                 } else if (ready) {
                     item.setStatus(ItemStatus.READY);
                     item.setProcessingSince(null);
-                } else if (item.getProcessingSince() != null && item.getProcessingSince().plus(GIVE_UP).isBefore(clock.instant())) {
+                } else if (item.getProcessingSince() != null && item.getProcessingSince().plus(GIVE_UP).isBefore(clock.instant())
+                        && !(asset.get().video() && asset.get().hasThumbnail() && transcoding.getAsBoolean())) {
+                    // A video Immich has made the thumbnail of is only waiting to be transcoded, while the queue moves
                     fail(item, ItemFailure.NOT_PROCESSED);
                 }
             });
@@ -228,14 +302,21 @@ public class ItemProcessing {
     }
 
     /**
-     * Marks items whose file Immich no longer has as failed.
+     * Marks items whose file Immich no longer has as failed, and follows again items given up on whose thumbnail Immich
+     * has made since, e.g. videos that waited long to be transcoded.
      */
     @SchedulerLock(name = "item-check", lockAtMostFor = "PT30M")
     public void checkExistence() {
         final Set<UUID> inImmich = new HashSet<>();
+        final Set<UUID> withThumbnail = new HashSet<>();
         final Instant started = clock.instant();
 
-        immichClient.forEachAsset(asset -> inImmich.add(asset.id()));
+        immichClient.forEachAsset(asset -> {
+            inImmich.add(asset.id());
+            if (asset.hasThumbnail()) {
+                withThumbnail.add(asset.id());
+            }
+        });
         transactionTemplate.executeWithoutResult(_ -> {
             int missing = 0;
             int found = 0;
@@ -249,6 +330,12 @@ public class ItemProcessing {
                         fail(item, ItemFailure.MISSING);
                         missing++;
                     }
+                } else if (item.getFailure() == ItemFailure.NOT_PROCESSED && withThumbnail.contains(item.getImmichAssetId())) {
+                    // Immich got on with it after the poll gave up: the poll looks at it again
+                    item.setStatus(ItemStatus.PROCESSING);
+                    item.setFailure(null);
+                    item.setProcessingSince(clock.instant());
+                    found++;
                 } else if (item.getFailure() == ItemFailure.MISSING) {
                     // Immich has it after all (it was wrongly listed as missing): the poll looks at it again
                     item.setStatus(ItemStatus.PROCESSING);
@@ -258,7 +345,7 @@ public class ItemProcessing {
                 }
             }
             if (found > 0) {
-                log.warn("{} items marked missing were in Immich after all; they are processed again", found);
+                log.warn("{} items marked missing or not processed are in Immich after all; they are followed again", found);
             }
             if (missing > 0) {
                 log.warn("{} items' files are missing in Immich", missing);

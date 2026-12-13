@@ -603,9 +603,22 @@ public class ItemService {
         auditService.record("DELETE", "TRASH", null, StoredText.of("audit.trash.empty", albums.size(), items.size()));
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Starts one of Immich's jobs again for the items; those the processing poll gave up on are followed again.
+     */
+    @Transactional
     public void runImmichJob(final List<UUID> ids, final ImmichJob job) {
         viewerService.current().requireAdmin();
-        immichClient.runAssetJob(editable(ids).stream().map(Item::getImmichAssetId).filter(Objects::nonNull).toList(), job.immichName());
+
+        final List<Item> items = editable(ids);
+
+        immichClient.runAssetJob(items.stream().map(Item::getImmichAssetId).filter(Objects::nonNull).toList(), job.immichName());
+        items.stream()
+                .filter(item -> item.getFailure() == ItemFailure.NOT_PROCESSED && item.getImmichAssetId() != null)
+                .forEach(item -> {
+                    item.setStatus(ItemStatus.PROCESSING);
+                    item.setFailure(null);
+                    item.setProcessingSince(clock.instant());
+                });
     }
 }

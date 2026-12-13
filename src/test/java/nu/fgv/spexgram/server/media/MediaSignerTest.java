@@ -45,7 +45,7 @@ class MediaSignerTest {
     @Test
     void signsLikeNginxSecureLink() {
         // printf '%s' "1893456000<asset>/preview secret" | openssl md5 -binary | openssl base64 | tr +/ -_ | tr -d =
-        assertThat(MediaSigner.signature(uuid(1), MediaSigner.Variant.PREVIEW, 1893456000L, "secret")).isEqualTo("YnzI4ByD5VZzStZPmQs0KQ");
+        assertThat(MediaSigner.signature(uuid(1), 0, MediaSigner.Variant.PREVIEW, 1893456000L, "secret")).isEqualTo("YnzI4ByD5VZzStZPmQs0KQ");
     }
 
     @Test
@@ -54,6 +54,17 @@ class MediaSignerTest {
 
         assertThat(signer.sign(uuid(1), MediaSigner.Variant.PREVIEW, Instant.ofEpochSecond(1893456000L)))
                 .isEqualTo("https://media.example.org/a/00000000-0000-7000-8000-000000000001/preview/1893456000/YnzI4ByD5VZzStZPmQs0KQ");
+    }
+
+    @Test
+    void anEditedPhotosAddressNamesItsRevision() {
+        final MediaSigner signer = new MediaSigner(properties("secret"), new TestClock(Instant.parse("2030-01-01T00:00:00Z")));
+
+        // printf '%s' "1893456000<asset>.2/preview secret" | openssl md5 -binary | openssl base64 | tr +/ -_ | tr -d =
+        assertThat(signer.sign(uuid(1), 2, MediaSigner.Variant.PREVIEW, Instant.ofEpochSecond(1893456000L)))
+                .isEqualTo("https://media.example.org/a/00000000-0000-7000-8000-000000000001.2/preview/1893456000/NU2xlUDmld-gkSEoIgYEoA");
+        assertThat(signer.sign(uuid(1), 0, MediaSigner.Variant.PREVIEW, Instant.ofEpochSecond(1893456000L)))
+                .isEqualTo(signer.sign(uuid(1), MediaSigner.Variant.PREVIEW, Instant.ofEpochSecond(1893456000L)));
     }
 
     @Test
