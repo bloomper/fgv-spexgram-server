@@ -35,9 +35,13 @@ import java.util.UUID;
  * server passes requests to Immich without asking the API:
  *
  * <pre>
- * {base}/a/{assetId}/{variant}/{expires}/{signature}
- * signature = base64url(md5("{expires}{assetId}/{variant} {key}")), without padding
+ * {base}/a/{asset}/{variant}/{expires}/{signature}
+ * signature = base64url(md5("{expires}{asset}/{variant} {key}")), without padding
  * </pre>
+ *
+ * <p>{@code asset} is the asset's id, followed by {@code .{revision}} once a photo has been edited
+ * ({@code Item.editRevision}): the media server caches thumbnails and previews by it, so an edited photo gets addresses
+ * of its own and nobody is shown the old version from a cache.</p>
  *
  * <p>An address is valid for at least {@code spexgram.media.link-validity}. The expiry is rounded up to the next whole
  * hour, so that a page loaded twice within the hour gets the same addresses and the browser's cache works.</p>
@@ -68,10 +72,14 @@ public class MediaSigner {
         this.clock = clock;
     }
 
-    static String signature(final UUID assetId, final Variant variant, final long expires, final String key) {
+    static String asset(final UUID assetId, final int revision) {
+        return revision > 0 ? assetId + "." + revision : assetId.toString();
+    }
+
+    static String signature(final UUID assetId, final int revision, final Variant variant, final long expires, final String key) {
         try {
             final byte[] digest = MessageDigest.getInstance("MD5")
-                    .digest((expires + assetId.toString() + "/" + variant.path() + " " + key).getBytes(StandardCharsets.UTF_8));
+                    .digest((expires + asset(assetId, revision) + "/" + variant.path() + " " + key).getBytes(StandardCharsets.UTF_8));
 
             return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
         } catch (final NoSuchAlgorithmException e) {
@@ -89,9 +97,17 @@ public class MediaSigner {
     }
 
     public String sign(final UUID assetId, final Variant variant, final Instant expires) {
+        return sign(assetId, 0, variant, expires);
+    }
+
+    /**
+     * @param revision how many times the photo's edits have been made, 0 for one never edited
+     */
+    public String sign(final UUID assetId, final int revision, final Variant variant, final Instant expires) {
         final long epoch = expires.getEpochSecond();
 
-        return "%s/a/%s/%s/%d/%s".formatted(baseUrl, assetId, variant.path(), epoch, signature(assetId, variant, epoch, key));
+        return "%s/a/%s/%s/%d/%s".formatted(baseUrl, asset(assetId, revision), variant.path(), epoch,
+                signature(assetId, revision, variant, epoch, key));
     }
 
     /**
@@ -99,15 +115,19 @@ public class MediaSigner {
      */
     public enum Variant {
         /**
-         * About 250 pixels, WebP.
+         * About 250 pixels, WebP, with the photo's edits.
          */
         THUMBNAIL,
         /**
-         * About 1440 pixels on the long side, JPEG without metadata.
+         * About 1440 pixels on the long side, JPEG without metadata, with the photo's edits.
          */
         PREVIEW,
         /**
-         * The uploaded file.
+         * The preview without the photo's edits, which editors edit.
+         */
+        SOURCE,
+        /**
+         * The uploaded file, as uploaded: edits never change it.
          */
         ORIGINAL,
         /**

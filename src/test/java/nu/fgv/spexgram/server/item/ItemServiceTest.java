@@ -229,4 +229,25 @@ class ItemServiceTest {
         assertThatThrownBy(() -> service.updateAll(List.of(), new ItemsInput(null, null, null, null, "14/2")))
                 .isInstanceOf(BadRequestException.class);
     }
+
+    @Test
+    void runningImmichsJobAgainFollowsItemsThePollGaveUpOn() {
+        final Item givenUp = item(1, album(1));
+        final Item ready = item(2, album(1));
+
+        givenUp.setImmichAssetId(uuid(201));
+        givenUp.setStatus(ItemStatus.FAILED);
+        givenUp.setFailure(ItemFailure.NOT_PROCESSED);
+        ready.setImmichAssetId(uuid(202));
+        when(viewerService.current()).thenReturn(new Viewer(Viewer.Kind.ADMIN, TestCallers.admin()));
+        when(repository.findByUuidIn(List.of(givenUp.getUuid(), ready.getUuid()))).thenReturn(List.of(givenUp, ready));
+
+        service.runImmichJob(List.of(givenUp.getUuid(), ready.getUuid()), ItemDtos.ImmichJob.TRANSCODE_VIDEO);
+
+        verify(immichClient).runAssetJob(List.of(uuid(201), uuid(202)), "transcode-video");
+        assertThat(givenUp.getStatus()).isEqualTo(ItemStatus.PROCESSING);
+        assertThat(givenUp.getFailure()).isNull();
+        assertThat(givenUp.getProcessingSince()).isNotNull();
+        assertThat(ready.getStatus()).isEqualTo(ItemStatus.READY);
+    }
 }

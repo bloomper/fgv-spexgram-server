@@ -49,7 +49,16 @@ public final class ItemDtos {
                           Visibility effectiveVisibility, @Nullable ContributionStatus contributionStatus, boolean mine,
                           @Nullable String uploadedBy, @Nullable String originalFileName, @Nullable Long fileSize,
                           @Nullable Instant trashedAt, Instant createdAt, @Nullable String thumbhash,
-                          @Nullable MediaDto media) {
+                          @Nullable MediaDto media, boolean editPending) {
+    }
+
+    /**
+     * A photo's edits, for editing it again.
+     *
+     * @param sourceUrl the preview without the edits
+     */
+    public record PhotoEditDto(int rotation, boolean mirrored, PhotoEdit.@Nullable Crop crop, String sourceUrl,
+                               int sourceWidth, int sourceHeight, Instant expiresAt) {
     }
 
     /**

@@ -48,6 +48,8 @@ public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificat
 
     List<Item> findByStatus(ItemStatus status);
 
+    List<Item> findByEditPendingSinceIsNotNull();
+
     List<Item> findByAlbumAndTrashedAtIsNull(Album album);
 
     List<Item> findByAlbum(Album album);

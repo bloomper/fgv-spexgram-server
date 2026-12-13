@@ -37,8 +37,8 @@ import java.util.Optional;
 
 /**
  * Sets Immich up for Spexgram when the API starts (section 8 of the spec): creates its admin, Spexgram's system user,
- * with the password from {@code API_IMMICH_ADMIN_PASSWORD}; turns the storage template, face recognition, Immich's own
- * trash and its version check off and picks the multilingual CLIP model; and makes sure of the three API keys
+ * with the password from {@code API_IMMICH_ADMIN_PASSWORD}; turns the storage template, face recognition, text
+ * recognition (OCR), Immich's own trash and its version check off and picks the multilingual CLIP model; and makes sure of the three API keys
  * ({@link ImmichKeys.Purpose}), creating any that are missing, invalid or have other permissions. Immich's OAuth login
  * is never configured. While Immich is down the API keeps trying every minute.
  *
@@ -158,6 +158,9 @@ public class ImmichBootstrap {
 
         set(wanted, "storageTemplate", "enabled", false);
         set(wanted, "machineLearning.facialRecognition", "enabled", false);
+        // Spexgram never searches the text in photos, and reading it takes the processor from transcoding videos.
+        // Jobs already queued are skipped once it is off
+        set(wanted, "machineLearning.ocr", "enabled", false);
         set(wanted, "machineLearning.clip", "enabled", true);
         set(wanted, "machineLearning.clip", "modelName", properties.clipModel());
         set(wanted, "newVersionCheck", "enabled", false);
@@ -169,7 +172,7 @@ public class ImmichBootstrap {
         set(wanted, "ffmpeg", "transcode", "all");
         if (!wanted.equals(current)) {
             client.updateSystemConfig(token, wanted);
-            log.info("Configured Immich: no storage template, face recognition or trash; every video transcoded; search by content with {}", properties.clipModel());
+            log.info("Configured Immich: no storage template, face or text recognition, or trash; every video transcoded; search by content with {}", properties.clipModel());
         }
     }
 

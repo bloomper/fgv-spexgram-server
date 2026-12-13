@@ -148,6 +148,19 @@ public class Item extends AbstractAuditable {
     private @Nullable String thumbhash;
 
     /**
+     * How many times the photo's edits have been made in Immich; part of its media addresses, so that they change when
+     * the edited thumbnails are ready. 0 for a photo never edited.
+     */
+    @Column(name = "edit_revision", nullable = false)
+    private int editRevision;
+
+    /**
+     * When the photo was last edited, while Immich makes its edited thumbnails; null otherwise.
+     */
+    @Column(name = "edit_pending_since")
+    private @Nullable Instant editPendingSince;
+
+    /**
      * When Immich got the file, to give up on processing that never finishes.
      */
     @Column(name = "processing_since")

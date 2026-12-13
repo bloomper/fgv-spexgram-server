@@ -109,7 +109,7 @@ public abstract class AbstractIntegrationTest {
     protected static final String MCP_CLIENT_ID = "fgv-spexgram-mcp";
     protected static final String SPEX_ID = "00000000-0000-7000-8000-000000000001";
     protected static final String SPEXREGISTER_GRAPHQL = "/spexregister/api/graphql";
-    protected static final String IMMICH_VERSION = "v3.4.1";
+    protected static final String IMMICH_VERSION = "v3.4.2";
     protected static final WireMockServer WIREMOCK = new WireMockServer(options().dynamicPort());
     protected static final Path DATA = Path.of("build/integrationtest-data").toAbsolutePath();
     private static final String REALM = "fgv";

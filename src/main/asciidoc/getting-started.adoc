@@ -94,7 +94,7 @@ There are also configuration parameters in ``.env`` that can be tweaked if so de
 |API_BASE_URL|Spexgram Server's public address; MCP tokens must have its ``/api/mcp`` as audience|https://api.spexgram.fgv.local.nu:8443
 |API_IMPORT_SAMPLE_DATA|A flag determining whether to import sample data or not|false
 |API_SAMPLE_DATA_SIZE|``small`` (about 15 albums and 300 items) or ``large`` (about 300 albums and 20,000 items)|small
-|IMMICH_VERSION|The pinned Immich release|v3.4.1
+|IMMICH_VERSION|The pinned Immich release|v3.4.2
 |SPEXGRAM_WEB_ORIGIN|The web origin the media server allows (CORS)|http://localhost:3004
 
 |===

@@ -22,6 +22,8 @@ type Query {
     recentAlbums(limit: Int = 12): [Album!]!
     "Anyone. An item the viewer may see, else null. A public item is reachable here even in an album for members."
     item(id: ID!): Item
+    "EDITOR. A photo's edits and its preview without them, for editing it again. Only photos Immich has finished processing."
+    itemPhotoEdit(id: ID!): PhotoEdit!
     "Anyone. The months of the timeline: every item the viewer may see across albums, newest month first, with how many items each has; items without a date last, as month null. With favourites (USER), only the caller's favourites."
     timeline(favourites: Boolean = false): [TimelineMonth!]!
     "Anyone. A page of one month's items of the timeline, newest first; month null for the items without a date. At most 500 a page."
@@ -107,6 +109,8 @@ type Mutation {
     itemReplaceFile(id: ID!, uploadId: String!): Item!
     "EDITOR. Replaces the item's caption, photographer, date taken and position."
     itemUpdate(id: ID!, input: ItemInput!): Item!
+    "EDITOR. Turns, mirrors and crops a photo, replacing its earlier edits; no edits undo them (audit log). Immich keeps the edits and the original file as uploaded, and makes the edited thumbnails and preview; until they are ready the old ones are shown (Item.editPending), then the item gets new media addresses with its new size. Not for videos, GIFs or panoramas, nor photos Immich is still processing."
+    itemEditPhoto(id: ID!, edit: PhotoEditInput!): Item!
     "USER. Marks the items the caller may see as their favourites, or unmarks them; the items, as the caller sees them. Favourites are personal and never change what others see."
     favouritesSet(itemIds: [ID!]!, favourite: Boolean!): [Item!]!
     "EDITOR. Changes what is given for every item; unsorted items are sorted by giving an album, and an item moved away stops being its old album's cover. Items an open report hides keep their visibility (skipped). Never PARTICIPANTS, which is for albums."
@@ -407,7 +411,7 @@ enum ItemStatus {
 enum ItemFailure {
     "The video is longer than allowed; its file was deleted. It belongs in Spexflix."
     TOO_LONG
-    "Immich did not finish processing it in six hours."
+    "Immich did not finish processing it in six hours; a video whose thumbnail Immich has made waits for as long as its transcoding queue moves. Followed again when Immich makes its thumbnail later (the daily item check) or an admin runs one of Immich's jobs for it."
     NOT_PROCESSED
     "Immich no longer has the file."
     MISSING
@@ -465,6 +469,48 @@ type Item {
     thumbhash: String
     "Signed addresses on the media server; null when the file is gone, e.g. a rejected video."
     media: Media
+    "EDITOR. Whether Immich is still making the photo's edited thumbnails and preview; the old ones are shown until then."
+    editPending: Boolean!
+}
+
+"A photo's edits as the editor sees them: turned, then mirrored, then cropped."
+type PhotoEdit {
+    "Clockwise, in degrees: 0, 90, 180 or 270."
+    rotation: Int!
+    "Mirrored left to right, after the rotation."
+    mirrored: Boolean!
+    "The part kept, in fractions of the turned and mirrored photo; null for all of it."
+    crop: CropArea
+    "The preview without the edits (about 1440 pixels on the long side), signed like Media's addresses."
+    sourceUrl: String!
+    "The unedited photo's size in pixels, as it is shown."
+    sourceWidth: Int!
+    sourceHeight: Int!
+    expiresAt: Instant!
+}
+
+"A part of a photo, in fractions (0 to 1) of its width and height from the top left."
+type CropArea {
+    x: Float!
+    y: Float!
+    width: Float!
+    height: Float!
+}
+
+input PhotoEditInput {
+    "Clockwise, in degrees: 0, 90, 180 or 270."
+    rotation: Int! = 0
+    "Mirrored left to right, after the rotation."
+    mirrored: Boolean! = false
+    "The part kept, in fractions of the turned and mirrored photo; null (or all of it) for no crop."
+    crop: CropAreaInput
+}
+
+input CropAreaInput {
+    x: Float!
+    y: Float!
+    width: Float!
+    height: Float!
 }
 
 "An album as an item refers to it."
@@ -478,13 +524,13 @@ type AlbumRef {
 
 "Addresses on the media server, valid until expiresAt (at least four hours). Ask again when a page has been open longer."
 type Media {
-    "About 250 pixels."
+    "About 250 pixels, with the photo's edits."
     thumbnailUrl: String!
-    "About 1440 pixels on the long side, JPEG without metadata; what visitors download."
+    "About 1440 pixels on the long side, JPEG without metadata, with the photo's edits; what visitors download."
     previewUrl: String!
     "For videos: Immich's version for the browser, with byte ranges."
     videoUrl: String
-    "The uploaded file, only for viewers who may download originals (Limits.canDownloadOriginals)."
+    "The uploaded file as it was uploaded, without the photo's edits, only for viewers who may download originals (Limits.canDownloadOriginals)."
     originalUrl: String
     expiresAt: Instant!
 }

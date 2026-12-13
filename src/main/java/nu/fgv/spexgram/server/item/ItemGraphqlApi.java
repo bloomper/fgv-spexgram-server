@@ -26,6 +26,7 @@ import nu.fgv.spexgram.server.item.ItemDtos.ItemDto;
 import nu.fgv.spexgram.server.item.ItemDtos.ItemInput;
 import nu.fgv.spexgram.server.item.ItemDtos.ItemsInput;
 import nu.fgv.spexgram.server.item.ItemDtos.ItemsUpdateResult;
+import nu.fgv.spexgram.server.item.ItemDtos.PhotoEditDto;
 import nu.fgv.spexgram.server.item.ItemDtos.UnsortedDay;
 import nu.fgv.spexgram.server.item.ItemDtos.UploadResult;
 import org.jspecify.annotations.Nullable;
@@ -52,11 +53,14 @@ import java.util.UUID;
 public class ItemGraphqlApi {
 
     private final ItemService service;
+    private final ItemEditing editing;
     private final AlbumService albumService;
     private final AlbumRepository albumRepository;
 
-    public ItemGraphqlApi(final ItemService service, final AlbumService albumService, final AlbumRepository albumRepository) {
+    public ItemGraphqlApi(final ItemService service, final ItemEditing editing, final AlbumService albumService,
+                          final AlbumRepository albumRepository) {
         this.service = service;
+        this.editing = editing;
         this.albumService = albumService;
         this.albumRepository = albumRepository;
     }
@@ -64,6 +68,11 @@ public class ItemGraphqlApi {
     @QueryMapping
     public @Nullable ItemDto item(@Argument final UUID id) {
         return service.item(id);
+    }
+
+    @QueryMapping
+    public PhotoEditDto itemPhotoEdit(@Argument final UUID id) {
+        return editing.photoEdit(id);
     }
 
     @QueryMapping
@@ -122,6 +131,11 @@ public class ItemGraphqlApi {
     @MutationMapping
     public ItemDto itemUpdate(@Argument final UUID id, @Argument final ItemInput input) {
         return service.update(id, input);
+    }
+
+    @MutationMapping
+    public ItemDto itemEditPhoto(@Argument final UUID id, @Argument final PhotoEdit edit) {
+        return editing.edit(id, edit);
     }
 
     @MutationMapping
