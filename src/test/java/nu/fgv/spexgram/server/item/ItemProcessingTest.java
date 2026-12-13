@@ -18,12 +18,14 @@ package nu.fgv.spexgram.server.item;
 
 import nu.fgv.spexgram.server.audit.AuditService;
 import nu.fgv.spexgram.server.immich.ImmichClient;
+import nu.fgv.spexgram.server.immich.ImmichUnavailableException;
 import nu.fgv.spexgram.server.settings.Settings;
 import nu.fgv.spexgram.server.settings.SettingsService;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.IOException;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -234,5 +236,29 @@ class ItemProcessingTest {
         assertThat(caughtUp.getStatus()).isEqualTo(ItemStatus.PROCESSING);
         assertThat(caughtUp.getFailure()).isNull();
         assertThat(stillNothing.getStatus()).isEqualTo(ItemStatus.FAILED);
+    }
+
+    @Test
+    void aBusyImmichFailingToAnswerForOneItemStopsNeitherTheOthersNorTheEdits() {
+        final ItemRepository repository = mock(ItemRepository.class);
+        final ImmichClient immich = mock(ImmichClient.class);
+        final Item slow = processingVideo(1, "2026-12-08T09:00:00Z");
+        final Item done = processingVideo(2, "2026-12-08T09:00:00Z");
+        final Item edited = pending(3, "2026-12-08T09:59:00Z");
+
+        when(repository.findByStatus(ItemStatus.PROCESSING)).thenReturn(List.of(slow, done));
+        when(repository.findById(2L)).thenReturn(Optional.of(done));
+        when(repository.findById(3L)).thenReturn(Optional.of(edited));
+        when(repository.findByEditPendingSinceIsNotNull()).thenReturn(List.of(edited));
+        when(immich.asset(uuid(1))).thenThrow(new ImmichUnavailableException(new IOException("Read timed out")));
+        when(immich.asset(uuid(2))).thenReturn(Optional.of(video(2, "1QcSHQRnh493V4dIh4eXh1h4kJUI")));
+        when(immich.isEncoded(uuid(2))).thenReturn(true);
+        when(immich.queues()).thenReturn(List.of(new ImmichClient.Queue("editor", false, 0, 0, 0)));
+
+        videoProcessing(repository, immich).poll();
+
+        assertThat(done.getStatus()).isEqualTo(ItemStatus.READY);
+        assertThat(slow.getStatus()).isEqualTo(ItemStatus.PROCESSING);
+        assertThat(edited.getEditRevision()).isEqualTo(1);
     }
 }

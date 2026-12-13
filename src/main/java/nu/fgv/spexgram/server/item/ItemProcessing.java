@@ -66,6 +66,10 @@ public class ItemProcessing {
     static final Duration EDIT_GIVE_UP = Duration.ofHours(1);
     static final String EDITOR_QUEUE = "editor";
     static final String VIDEO_QUEUE = "videoConversion";
+    /**
+     * How many items in a row Immich may fail to answer for before the poll stops until its next run.
+     */
+    static final int MAX_FAILURES_IN_A_ROW = 3;
 
     private final ItemRepository repository;
     private final ImmichClient immichClient;
@@ -110,12 +114,28 @@ public class ItemProcessing {
      */
     @SchedulerLock(name = "processing-poll", lockAtMostFor = "PT10M")
     public void poll() {
+        // Edits first: they are few, and must not wait behind every video Immich is transcoding
+        try {
+            followEdits();
+        } catch (final ImmichUnavailableException e) {
+            log.warn("Could not follow photos' edits in Immich: {}", e.getMostSpecificCause().getMessage());
+        }
+
         final BooleanSupplier transcoding = transcoding();
+        int failedInARow = 0;
 
         for (final Item item : repository.findByStatus(ItemStatus.PROCESSING)) {
-            refreshOne(item.getId(), transcoding);
+            try {
+                refreshOne(item.getId(), transcoding);
+                failedInARow = 0;
+            } catch (final ImmichUnavailableException e) {
+                // One slow answer from a busy Immich does not stop the others; several in a row, and Immich is down
+                if (++failedInARow >= MAX_FAILURES_IN_A_ROW) {
+                    throw e;
+                }
+                log.debug("Could not check item {} in Immich", item.getId(), e);
+            }
         }
-        followEdits();
     }
 
     /**
