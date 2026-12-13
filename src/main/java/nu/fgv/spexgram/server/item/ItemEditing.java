@@ -40,7 +40,7 @@ import java.util.UUID;
 /**
  * Editing photos for editors: turning, mirroring and cropping them. Immich keeps the edits and the original file as
  * it was, and makes the edited thumbnails and preview in its {@code editor} queue; {@link ItemProcessing} notices when
- * it is done and gives the item new media addresses ({@link Item#getEditRevision()}). Until then the old ones are shown.
+ * it is done and gives the item new media addresses ({@code Item.editRevision}). Until then the old ones are shown.
  *
  * @author Anders Jacobsson
  * @since 1.0
