@@ -85,7 +85,7 @@ type Mutation {
     albumCreate(input: AlbumInput!): Album!
     "EDITOR."
     albumUpdate(id: ID!, input: AlbumInput!): Album!
-    "EDITOR. With items, also sets every item of the album outside the trash and review to the same visibility, except those an open report hides (skipped)."
+    "EDITOR. With items, also sets every item of the album outside the trash and review to the same visibility (members for PARTICIPANTS), except those an open report hides (skipped). PARTICIPANTS only for an album about a spex."
     albumSetVisibility(id: ID!, visibility: Visibility!, items: Boolean = false): AlbumVisibilityResult!
     "EDITOR. Publishes the albums given (at most 1000), or without ids every album albumsToPublish lists, for members or the public, each with its unpublished items as albumSetVisibility sets them (audit log). Contributions waiting for review and items an open report hides are left to their own review, items already published keep their visibility, and albums already published, trashed or suggested are left as they are."
     albumsPublish(ids: [ID!], visibility: Visibility = MEMBERS): AlbumsPublishResult!
@@ -109,7 +109,7 @@ type Mutation {
     itemUpdate(id: ID!, input: ItemInput!): Item!
     "USER. Marks the items the caller may see as their favourites, or unmarks them; the items, as the caller sees them. Favourites are personal and never change what others see."
     favouritesSet(itemIds: [ID!]!, favourite: Boolean!): [Item!]!
-    "EDITOR. Changes what is given for every item; unsorted items are sorted by giving an album, and an item moved away stops being its old album's cover. Items an open report hides keep their visibility (skipped)."
+    "EDITOR. Changes what is given for every item; unsorted items are sorted by giving an album, and an item moved away stops being its old album's cover. Items an open report hides keep their visibility (skipped). Never PARTICIPANTS, which is for albums."
     itemsUpdate(ids: [ID!]!, input: ItemsInput!): ItemsUpdateResult!
     "EDITOR."
     itemsTrash(ids: [ID!]!): [Item!]!
@@ -153,6 +153,8 @@ type Mutation {
 enum Visibility {
     "Editors and admins."
     UNPUBLISHED
+    "Albums only, about a spex: members active in one of the album's spex (Spexregister) and editors. Its items are seen the same way, also those marked public."
+    PARTICIPANTS
     "Everyone with USER."
     MEMBERS
     "Everyone, also visitors who are not logged in."

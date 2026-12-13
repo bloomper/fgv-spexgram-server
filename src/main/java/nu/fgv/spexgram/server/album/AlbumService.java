@@ -480,6 +480,9 @@ public class AlbumService {
         if (from != null && to != null && to.isBefore(from)) {
             throw new BadRequestException("error.album.date");
         }
+        if (refs.isEmpty() && album.getVisibility() == Visibility.PARTICIPANTS) {
+            throw new BadRequestException("error.album.participantsWithoutSpex");
+        }
         album.getSpex().clear();
         album.getSpex().addAll(refs);
         album.setKind(kind);
@@ -595,12 +598,18 @@ public class AlbumService {
     }
 
     private void changeVisibility(final Album album, final Visibility visibility, final List<Item> items, final String auditKey) {
+        if (visibility == Visibility.PARTICIPANTS && album.getSpex().isEmpty()) {
+            throw new BadRequestException("error.album.participantsWithoutSpex");
+        }
         album.setVisibility(visibility);
         if (visibility != Visibility.UNPUBLISHED) {
             // Publishing ends a suggestion's waiting
             album.setSuggestedBy(null);
         }
-        items.forEach(item -> item.setVisibility(visibility));
+        // An item is never for participants itself: in an album for participants, it is for members and follows the album
+        final Visibility itemVisibility = visibility == Visibility.PARTICIPANTS ? Visibility.MEMBERS : visibility;
+
+        items.forEach(item -> item.setVisibility(itemVisibility));
         auditService.record("VISIBILITY", "ALBUM", album.getUuid(),
                 StoredText.of(auditKey, album.getTitle(), StoredText.of("audit.visibility." + visibility.name())));
     }

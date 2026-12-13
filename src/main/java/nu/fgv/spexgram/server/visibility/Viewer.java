@@ -21,31 +21,44 @@ import nu.fgv.spexgram.server.user.Caller;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.access.AccessDeniedException;
 
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Who is looking, as far as what they may see goes. Every query decides through it: visitors (no token, or a token
- * without {@code USER}) see public albums and items only, members also members' ones, editors everything.
+ * without {@code USER}) see public albums and items only, members also members' ones and the albums for participants of
+ * the spex they were active in, editors everything.
  * Spexipedia's service account sees public and members' items, but only through the queries for Spexipedia; elsewhere
  * it is a visitor.
  *
  * @param kind   what the viewer may see
- * @param caller the caller, or null for a visitor without a token
+ * @param caller        the caller, or null for a visitor without a token
+ * @param participantIn the spex a member was active in (Spexregister), for albums for participants; empty for others
  * @author Anders Jacobsson
  * @since 1.0
  */
-public record Viewer(Kind kind, @Nullable Caller caller) {
+public record Viewer(Kind kind, @Nullable Caller caller, Set<UUID> participantIn) {
 
     private static final Set<Visibility> PUBLIC_ONLY = EnumSet.of(Visibility.PUBLIC);
     private static final Set<Visibility> MEMBERS_AND_PUBLIC = EnumSet.of(Visibility.MEMBERS, Visibility.PUBLIC);
+
+    public Viewer {
+        participantIn = kind == Kind.USER ? Set.copyOf(participantIn) : Set.of();
+    }
+
+    public Viewer(final Kind kind, final @Nullable Caller caller) {
+        this(kind, caller, Set.of());
+    }
 
     public static Viewer visitor() {
         return new Viewer(Kind.VISITOR, null);
     }
 
     /**
-     * The visibilities whose albums and items the viewer sees.
+     * The visibilities whose albums and items the viewer sees, whatever their spex; see
+     * {@link #sees(Visibility, Collection)} for albums for participants.
      */
     public Set<Visibility> sees() {
         return switch (kind) {
@@ -57,6 +70,14 @@ public record Viewer(Kind kind, @Nullable Caller caller) {
 
     public boolean sees(final Visibility visibility) {
         return sees().contains(visibility);
+    }
+
+    /**
+     * Whether the viewer sees what has this visibility in an album about these spex: as {@link #sees(Visibility)}, and
+     * for participants when the member was active in one of them.
+     */
+    public boolean sees(final Visibility visibility, final Collection<UUID> spexIds) {
+        return sees(visibility) || (visibility == Visibility.PARTICIPANTS && spexIds.stream().anyMatch(participantIn::contains));
     }
 
     /**

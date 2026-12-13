@@ -19,7 +19,12 @@ package nu.fgv.spexgram.server.visibility;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
 import static nu.fgv.spexgram.server.visibility.Visibility.MEMBERS;
+import static nu.fgv.spexgram.server.visibility.Visibility.PARTICIPANTS;
 import static nu.fgv.spexgram.server.visibility.Visibility.PUBLIC;
 import static nu.fgv.spexgram.server.visibility.Visibility.UNPUBLISHED;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,10 +59,34 @@ class VisibilityTest {
     }
 
     @Test
+    void nothingInAnAlbumForParticipantsIsSeenWiderThanTheAlbum() {
+        assertThat(Visibility.effective(PARTICIPANTS, false, PUBLIC, false)).isEqualTo(PARTICIPANTS);
+        assertThat(Visibility.effective(PARTICIPANTS, false, MEMBERS, false)).isEqualTo(PARTICIPANTS);
+        assertThat(Visibility.effective(PARTICIPANTS, false, UNPUBLISHED, false)).isEqualTo(UNPUBLISHED);
+    }
+
+    @Test
+    void onlyMembersActiveInOneOfTheAlbumsSpexAndEditorsSeeWhatIsForParticipants() {
+        final UUID cleopatra = UUID.randomUUID();
+        final UUID napoleon = UUID.randomUUID();
+        final Viewer active = new Viewer(Viewer.Kind.USER, null, Set.of(cleopatra));
+
+        assertThat(active.sees(PARTICIPANTS, List.of(napoleon, cleopatra))).isTrue();
+        assertThat(active.sees(PARTICIPANTS, List.of(napoleon))).isFalse();
+        assertThat(active.sees(PARTICIPANTS, List.of())).isFalse();
+        assertThat(active.sees(MEMBERS, List.of())).isTrue();
+        assertThat(new Viewer(Viewer.Kind.USER, null).sees(PARTICIPANTS, List.of(cleopatra))).isFalse();
+        assertThat(new Viewer(Viewer.Kind.EDITOR, null).sees(PARTICIPANTS, List.of())).isTrue();
+        // Only members are ever participants
+        assertThat(new Viewer(Viewer.Kind.SPEXIPEDIA, null, Set.of(cleopatra)).sees(PARTICIPANTS, List.of(cleopatra))).isFalse();
+        assertThat(new Viewer(Viewer.Kind.VISITOR, null, Set.of(cleopatra)).sees(PARTICIPANTS, List.of(cleopatra))).isFalse();
+    }
+
+    @Test
     void visitorsSeePublicMembersAndSpexipediaAlsoMembersEditorsEverything() {
         assertThat(Viewer.visitor().sees()).containsExactly(PUBLIC);
         assertThat(new Viewer(Viewer.Kind.SPEXIPEDIA, null).sees()).containsExactlyInAnyOrder(MEMBERS, PUBLIC);
         assertThat(new Viewer(Viewer.Kind.USER, null).sees()).containsExactlyInAnyOrder(MEMBERS, PUBLIC);
-        assertThat(new Viewer(Viewer.Kind.EDITOR, null).sees()).containsExactlyInAnyOrder(UNPUBLISHED, MEMBERS, PUBLIC);
+        assertThat(new Viewer(Viewer.Kind.EDITOR, null).sees()).containsExactlyInAnyOrder(UNPUBLISHED, PARTICIPANTS, MEMBERS, PUBLIC);
     }
 }

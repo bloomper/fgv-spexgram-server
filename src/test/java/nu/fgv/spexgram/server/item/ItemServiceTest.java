@@ -198,7 +198,10 @@ class ItemServiceTest {
 
         assertThat(counts.get(first.getUuid())).filteredOn(c -> c.count() > 0)
                 .extracting(c -> c.visibility() + "=" + c.count()).containsExactlyInAnyOrder("UNPUBLISHED=5", "PUBLIC=2");
-        assertThat(counts.get(second.getUuid())).hasSize(Visibility.values().length).allMatch(c -> c.count() == 0);
+        // Every visibility an item can have; only albums are for participants
+        assertThat(counts.get(second.getUuid())).extracting(c -> c.visibility())
+                .containsExactly(Visibility.UNPUBLISHED, Visibility.MEMBERS, Visibility.PUBLIC);
+        assertThat(counts.get(second.getUuid())).allMatch(c -> c.count() == 0);
         verify(repository, org.mockito.Mockito.times(1)).countVisibilityByAlbum(ArgumentMatchers.anyCollection());
     }
 

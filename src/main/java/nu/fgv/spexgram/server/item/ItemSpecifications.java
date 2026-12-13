@@ -17,13 +17,16 @@
 
 package nu.fgv.spexgram.server.item;
 
+import jakarta.persistence.criteria.CommonAbstractCriteria;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import nu.fgv.spexgram.server.album.Album;
+import nu.fgv.spexgram.server.album.SpexRef;
 import nu.fgv.spexgram.server.visibility.Viewer;
 import nu.fgv.spexgram.server.visibility.Visibility;
 import org.springframework.data.jpa.domain.Specification;
@@ -37,7 +40,8 @@ import java.util.List;
  *
  * <ul>
  *     <li>Editors see every album and item outside the trash, unpublished, processing and failed ones included.</li>
- *     <li>Members see published albums and their members' and public items that are ready, the albums they suggested
+ *     <li>Members see albums for members and the public, and those for participants of a spex they were active in, and
+ *     their members' and public items that are ready, the albums they suggested
  *     while they wait, and their own contributions waiting for review.</li>
  *     <li>Visitors see public albums, and public items in public albums and in albums for members.</li>
  * </ul>
@@ -60,12 +64,12 @@ public final class ItemSpecifications {
             final Join<Item, Album> album = root.join("album", JoinType.INNER);
 
             return builder.and(builder.isNull(root.get("trashedAt")), builder.isNull(album.get("trashedAt")),
-                    itemRule(root, album, viewer, builder));
+                    itemRule(root, album, viewer, query, builder));
         };
     }
 
     private static Predicate itemRule(final Root<Item> root, final Join<Item, Album> album, final Viewer viewer,
-                                      final CriteriaBuilder builder) {
+                                      final CommonAbstractCriteria query, final CriteriaBuilder builder) {
         if (viewer.isEditor()) {
             return builder.conjunction();
         }
@@ -81,6 +85,9 @@ public final class ItemSpecifications {
         final List<Predicate> any = new ArrayList<>();
 
         any.add(builder.and(ready, itemVisibility.in(MEMBERS_AND_PUBLIC), albumVisibility.in(MEMBERS_AND_PUBLIC)));
+        if (!viewer.participantIn().isEmpty()) {
+            any.add(builder.and(ready, itemVisibility.in(MEMBERS_AND_PUBLIC), forParticipants(album, viewer, query, builder)));
+        }
         if (viewer.subject() != null) {
             any.add(builder.and(builder.equal(root.get("uploadedBySubject"), viewer.subject()),
                     builder.equal(root.get("contributionStatus"), ContributionStatus.WAITING)));
@@ -92,10 +99,11 @@ public final class ItemSpecifications {
      * Albums the viewer may see, outside the trash.
      */
     public static Specification<Album> albumsVisibleTo(final Viewer viewer) {
-        return (root, query, builder) -> builder.and(builder.isNull(root.get("trashedAt")), albumRule(root, viewer, builder));
+        return (root, query, builder) -> builder.and(builder.isNull(root.get("trashedAt")), albumRule(root, viewer, query, builder));
     }
 
-    static Predicate albumRule(final Path<Album> album, final Viewer viewer, final CriteriaBuilder builder) {
+    static Predicate albumRule(final Path<Album> album, final Viewer viewer, final CommonAbstractCriteria query,
+                               final CriteriaBuilder builder) {
         if (viewer.isEditor()) {
             return builder.conjunction();
         }
@@ -103,8 +111,23 @@ public final class ItemSpecifications {
             return builder.equal(album.get("visibility"), Visibility.PUBLIC);
         }
 
-        final Predicate published = album.get("visibility").in(MEMBERS_AND_PUBLIC);
+        final Predicate published = viewer.participantIn().isEmpty()
+                ? album.get("visibility").in(MEMBERS_AND_PUBLIC)
+                : builder.or(album.get("visibility").in(MEMBERS_AND_PUBLIC), forParticipants(album, viewer, query, builder));
 
         return viewer.subject() == null ? published : builder.or(published, builder.equal(album.get("suggestedBy"), viewer.subject()));
+    }
+
+    /**
+     * An album for participants about a spex the member was active in.
+     */
+    private static Predicate forParticipants(final Path<Album> album, final Viewer viewer, final CommonAbstractCriteria query,
+                                             final CriteriaBuilder builder) {
+        final Subquery<Long> about = query.subquery(Long.class);
+        final Root<Album> same = about.from(Album.class);
+        final Join<Album, SpexRef> spex = same.join("spex");
+
+        about.select(same.get("id")).where(builder.equal(same.get("id"), album.get("id")), spex.get("id").in(viewer.participantIn()));
+        return builder.and(builder.equal(album.get("visibility"), Visibility.PARTICIPANTS), builder.exists(about));
     }
 }

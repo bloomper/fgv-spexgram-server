@@ -23,6 +23,9 @@ spexgram:
     contribution-mail:
       cron-expression: '-'
   web-url: https://spexgram.test
+  spexregister:
+    # Not kept: each test says who was active where
+    participation: 0s
   # The audience fgv-spexgram-mcp's tokens have in the realm copy (SPEXGRAM_MCP_URL's default)
   base-url: http://localhost:8085
   media:

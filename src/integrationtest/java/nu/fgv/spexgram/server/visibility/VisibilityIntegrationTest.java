@@ -186,6 +186,67 @@ class VisibilityIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void anAlbumForParticipantsIsSeenByMembersActiveInItsSpexAndEditorsOnly() throws Exception {
+        final String album = createAlbum("PARTICIPANTS");
+        final List<String> items = readyPhotos(album, folder, "Cast-fest", "Efterfest");
+        final String query = "query($id: ID!, $item: ID!) { albums { totalCount } album(id: $id) { itemCount } item(id: $item) { id effectiveVisibility } }";
+
+        // Marked public, but an album for participants shows nothing to others
+        setItemVisibility(items.getFirst(), "PUBLIC");
+
+        graphQl(VIEWER).document(query).variables(Map.of("id", album, "item", items.getFirst())).execute()
+                .path("albums.totalCount").entity(Integer.class).isEqualTo(0)
+                .path("album").valueIsNull()
+                .path("item").valueIsNull();
+        graphQl(null).document(query).variables(Map.of("id", album, "item", items.getFirst())).execute()
+                .path("album").valueIsNull()
+                .path("item").valueIsNull();
+        graphQl(null).document("query($ids: [ID!]!) { publicItems(ids: $ids) { id } }").variable("ids", items).execute()
+                .path("publicItems").entityList(Object.class).hasSize(0);
+
+        activeIn("00000000-0000-7000-8000-0000000000ff", SPEX_ID);
+
+        graphQl(VIEWER).document(query).variables(Map.of("id", album, "item", items.getFirst())).execute()
+                .path("albums.totalCount").entity(Integer.class).isEqualTo(1)
+                .path("album.itemCount").entity(Integer.class).isEqualTo(2)
+                .path("item.effectiveVisibility").entity(String.class).isEqualTo("PARTICIPANTS");
+        graphQl(VIEWER).document("{ search(q: \"efterfest\") { items { id } } }").execute()
+                .path("search.items[*].id").entityList(String.class).containsExactly(items.get(1));
+        // Visitors are never asked about
+        graphQl(null).document(query).variables(Map.of("id", album, "item", items.getFirst())).execute()
+                .path("albums.totalCount").entity(Integer.class).isEqualTo(0)
+                .path("item").valueIsNull();
+
+        activeIn("00000000-0000-7000-8000-0000000000ff");
+
+        graphQl(VIEWER).document(query).variables(Map.of("id", album, "item", items.get(1))).execute()
+                .path("albums.totalCount").entity(Integer.class).isEqualTo(0)
+                .path("item").valueIsNull();
+        graphQl(EDITOR).document(query).variables(Map.of("id", album, "item", items.get(1))).execute()
+                .path("album.itemCount").entity(Integer.class).isEqualTo(2)
+                .path("item.effectiveVisibility").entity(String.class).isEqualTo("PARTICIPANTS");
+    }
+
+    @Test
+    void onlyAnAlbumAboutASpexIsForParticipantsAndNeverAnItem() throws Exception {
+        final String withoutSpex = graphQl(EDITOR).document("mutation { albumCreate(input: {title: \"Sittning\"}) { id } }").execute()
+                .path("albumCreate.id").entity(String.class).get();
+        final String album = createAlbum("PARTICIPANTS");
+        final List<String> items = readyPhotos(album, folder, "Repetition");
+
+        expectError(graphQl(EDITOR).document("mutation($id: ID!) { albumSetVisibility(id: $id, visibility: PARTICIPANTS) { album { id } } }")
+                .variable("id", withoutSpex).execute(), "BAD_REQUEST");
+        expectError(graphQl(EDITOR).document("mutation($ids: [ID!]!) { itemsUpdate(ids: $ids, input: {visibility: PARTICIPANTS}) { items { id } } }")
+                .variable("ids", items).execute(), "BAD_REQUEST");
+        expectError(graphQl(EDITOR).document("mutation($id: ID!) { albumUpdate(id: $id, input: {title: \"Utan spex\", spexIds: []}) { id } }")
+                .variable("id", album).execute(), "BAD_REQUEST");
+        // With its items, they are for members and follow the album
+        graphQl(EDITOR).document("mutation($id: ID!) { albumSetVisibility(id: $id, visibility: PARTICIPANTS, items: true) { album { visibilityCounts { visibility count } } } }")
+                .variable("id", album).execute().errors().verify()
+                .path("albumSetVisibility.album.visibilityCounts[?(@.visibility == 'MEMBERS')].count").entityList(Integer.class).containsExactly(1);
+    }
+
+    @Test
     void zipsAreForMembersWhoMayDownloadOriginals() throws Exception {
         final String album = createAlbum("MEMBERS");
 

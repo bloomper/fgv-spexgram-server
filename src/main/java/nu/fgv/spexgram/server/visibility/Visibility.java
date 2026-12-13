@@ -30,6 +30,11 @@ public enum Visibility {
      */
     UNPUBLISHED,
     /**
+     * Members active in one of the album's spex, as Spexregister knows them, and editors. Only for albums about a spex;
+     * an item's own visibility is never this, it follows its album.
+     */
+    PARTICIPANTS,
+    /**
      * Everyone with {@code USER}.
      */
     MEMBERS,
@@ -40,8 +45,9 @@ public enum Visibility {
 
     /**
      * The visibility an item is seen with: the narrower of its own and its album's, except that an item marked public
-     * is public on its own in an album for members. Nothing in an unpublished or trashed album is shown outside the
-     * editors, and neither is a trashed or unsorted item.
+     * is public on its own in an album for members (not in one for participants, which shows nothing to others).
+     * Nothing in an unpublished or trashed album is shown outside the editors, and neither is a trashed or unsorted
+     * item.
      *
      * @param album        the album's visibility, or null for an unsorted item
      * @param albumTrashed whether the album is in the trash
@@ -53,7 +59,7 @@ public enum Visibility {
         if (album == null || albumTrashed || itemTrashed || album == UNPUBLISHED) {
             return UNPUBLISHED;
         }
-        if (item == PUBLIC) {
+        if (item == PUBLIC && album != PARTICIPANTS) {
             return PUBLIC;
         }
         return item.compareTo(album) <= 0 ? item : album;
