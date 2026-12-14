@@ -49,9 +49,16 @@ public class ParticipationService {
                 mediaUserSpex(userId: $userId)
             }""";
 
+    /**
+     * After Spexregister fails to answer, it is not asked again for this long: during an outage one request in this
+     * time waits for the timeout, not every request of every member.
+     */
+    static final Duration QUIET_AFTER_FAILURE = Duration.ofSeconds(30);
+
     private final HttpSyncGraphQlClient graphQlClient;
     private final boolean enabled;
     private final Cache<String, Set<UUID>> answers;
+    private volatile long quietUntil;
 
     public ParticipationService(final HttpSyncGraphQlClient spexregisterGraphQlClient, final SpexgramProperties properties) {
         final SpexgramProperties.Spexregister spexregister = properties.spexregister();
@@ -61,6 +68,7 @@ public class ParticipationService {
         this.graphQlClient = spexregisterGraphQlClient;
         this.enabled = spexregister != null && spexregister.graphqlUrl() != null && !spexregister.graphqlUrl().isBlank();
         this.answers = Caffeine.newBuilder().expireAfterWrite(keep).maximumSize(10_000).build();
+        this.quietUntil = System.nanoTime();
     }
 
     /**
@@ -76,11 +84,15 @@ public class ParticipationService {
         if (known != null) {
             return known;
         }
+        if (System.nanoTime() - quietUntil < 0) {
+            return Set.of();
+        }
         try {
             final ClientGraphQlResponse response = graphQlClient.document(USER_SPEX).variable("userId", subject).executeSync();
 
             if (!response.isValid() || !response.getErrors().isEmpty()) {
                 log.warn("Spexregister answered which spex a member was active in with errors: {}", response.getErrors());
+                quiet();
                 return Set.of();
             }
 
@@ -90,9 +102,14 @@ public class ParticipationService {
             answers.put(subject, spex);
             return spex;
         } catch (final RuntimeException e) {
-            // Not kept: the next request asks again
+            // Not kept for the member: the first request after the quiet time asks again
             log.warn("Could not ask Spexregister which spex a member was active in: {}", e.getMessage());
+            quiet();
             return Set.of();
         }
+    }
+
+    private void quiet() {
+        quietUntil = System.nanoTime() + QUIET_AFTER_FAILURE.toNanos();
     }
 }
