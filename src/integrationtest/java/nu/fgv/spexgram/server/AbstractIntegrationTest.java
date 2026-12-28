@@ -109,7 +109,7 @@ public abstract class AbstractIntegrationTest {
     protected static final String MCP_CLIENT_ID = "fgv-spexgram-mcp";
     protected static final String SPEX_ID = "00000000-0000-7000-8000-000000000001";
     protected static final String SPEXREGISTER_GRAPHQL = "/spexregister/api/graphql";
-    protected static final String IMMICH_VERSION = "v3.4.2";
+    protected static final String IMMICH_VERSION = "v4.0.1";
     protected static final WireMockServer WIREMOCK = new WireMockServer(options().dynamicPort());
     protected static final Path DATA = Path.of("build/integrationtest-data").toAbsolutePath();
     private static final String REALM = "fgv";
@@ -127,12 +127,14 @@ public abstract class AbstractIntegrationTest {
     private static final KeycloakContainer KEYCLOAK = new KeycloakContainer("quay.io/keycloak/keycloak:26.8").withRealmImportFile("/realm/fgv.json");
     private static final Network IMMICH_NETWORK = Network.newNetwork();
     private static final GenericContainer<?> IMMICH_POSTGRES = new GenericContainer<>(
-            "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23")
+            "ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3")
             .withNetwork(IMMICH_NETWORK)
             .withNetworkAliases("immich-postgres")
             .withEnv(Map.of("POSTGRES_PASSWORD", "postgres", "POSTGRES_USER", "postgres", "POSTGRES_DB", "immich"))
             .withSharedMemorySize(128L * 1024 * 1024)
-            .withTmpFs(Map.of("/var/lib/postgresql/data", "rw"));
+            .withTmpFs(Map.of("/var/lib/postgresql/data", "rw"))
+            // Immich exits when its database does not answer yet; over TCP, since the image's set-up server has only a socket
+            .waitingFor(Wait.forSuccessfulCommand("pg_isready -h 127.0.0.1 -U postgres -d immich"));
     private static final GenericContainer<?> IMMICH_VALKEY = new GenericContainer<>(
             "docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd")
             .withNetwork(IMMICH_NETWORK)
