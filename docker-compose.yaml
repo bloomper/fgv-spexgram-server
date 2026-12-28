@@ -131,7 +131,7 @@ services:
 
   # Immich on the project's network only; published on localhost:2283 for an API started from the IDE
   immich-server:
-    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-v3.4.2}
+    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-v4.0.1}
     restart: unless-stopped
     environment:
       <<: *immich-environment
@@ -152,7 +152,7 @@ services:
 
   # Search by content; needs a few GB of memory. Start it with --profile ml
   immich-machine-learning:
-    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-v3.4.2}
+    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-v4.0.1}
     profiles: [ ml ]
     restart: unless-stopped
     environment:
@@ -162,13 +162,15 @@ services:
       - ./.docker/immich/model_cache:/cache
 
   immich-postgres:
-    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    image: ${IMMICH_POSTGRES_IMAGE:-ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3}
     restart: unless-stopped
     environment:
       POSTGRES_USER: immich
       POSTGRES_DB: immich
       POSTGRES_PASSWORD_FILE: /run/secrets/IMMICH_DB_PASSWORD
       POSTGRES_INITDB_ARGS: '--data-checksums'
+      # The image refuses the shared folders of Docker Desktop, which .docker is in; fine for local data only
+      IGNORE_DATABASE_FSTYPE: 'true'
     shm_size: 128mb
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U immich -d immich" ]

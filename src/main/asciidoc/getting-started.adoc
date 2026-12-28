@@ -94,7 +94,7 @@ There are also configuration parameters in ``.env`` that can be tweaked if so de
 |API_BASE_URL|Spexgram Server's public address; MCP tokens must have its ``/api/mcp`` as audience|https://api.spexgram.fgv.local.nu:8443
 |API_IMPORT_SAMPLE_DATA|A flag determining whether to import sample data or not|false
 |API_SAMPLE_DATA_SIZE|``small`` (about 15 albums and 300 items) or ``large`` (about 300 albums and 20,000 items)|small
-|IMMICH_VERSION|The pinned Immich release|v3.4.2
+|IMMICH_VERSION|The pinned Immich release|v4.0.1
 |SPEXGRAM_WEB_ORIGIN|The web origin the media server allows (CORS)|http://localhost:3004
 
 |===
@@ -170,6 +170,15 @@ An API started from the IDE or with ``./gradlew bootRun`` keeps its files in ``.
 The files live in Immich, a pinned release (``IMMICH_VERSION``), never in Spexgram's database.
 Spexgram Server talks to Immich's API with a hand-written client for the twenty-odd endpoints it uses (``immich/ImmichClient``), checked against the pinned version's OpenAPI document, ``src/main/resources/immich/immich-openapi-specs.json``, by ``ImmichClientContractTest``.
 To upgrade Immich, replace that document with the new release's ``open-api/immich-openapi-specs.json``, change ``IMMICH_VERSION`` in ``AbstractIntegrationTest``, ``docker-compose.yaml`` and fgv-spexgram-deploy, and run the tests.
+
+Immich's database is PostgreSQL 19. A ``.docker/immich/postgres`` from PostgreSQL 14 is upgraded by starting the image's ``-upgrade`` variant once; without it ``immich-postgres`` refuses to start. The old database is kept in ``14.bak`` there:
+
+[source,shell]
+----
+docker compose stop immich-server
+IMMICH_POSTGRES_IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade docker compose up -d --wait immich-postgres
+docker compose up -d
+----
 
 Immich's API keys are created by the API, since Immich makes their secrets itself: ``api.key`` (the API's), ``media.key`` (the media server's, read only) and ``bulk-import.key`` (upload only, for admins' bulk imports with Immich's command line tool).
 They are kept as files in ``spexgram.immich.keys-dir`` (``API_IMMICH_KEYS_DIR``), except ``media.key``, which is kept alone in ``spexgram.immich.media-key-dir`` (``API_IMMICH_MEDIA_KEY_DIR``): the media server mounts only that folder, read-only, and never sees the API's own key.
