@@ -20,6 +20,7 @@ import nu.fgv.spexgram.server.TestCallers;
 import nu.fgv.spexgram.server.audit.AuditService;
 import nu.fgv.spexgram.server.item.Item;
 import nu.fgv.spexgram.server.item.ItemRepository;
+import nu.fgv.spexgram.server.util.error.WiderAudienceException;
 import nu.fgv.spexgram.server.visibility.Viewer;
 import nu.fgv.spexgram.server.visibility.ViewerService;
 import nu.fgv.spexgram.server.visibility.Visibility;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -123,7 +125,7 @@ class AlbumRestructuringTest {
         other.getSpex().add(spex(8));
         when(itemRepository.findByAlbum(other)).thenReturn(List.of(theirs, trashed));
 
-        final AlbumRestructuring.MergeResult result = restructuring.merge(target.getUuid(), List.of(other.getUuid(), target.getUuid()));
+        final AlbumRestructuring.MergeResult result = restructuring.merge(target.getUuid(), List.of(other.getUuid(), target.getUuid()), false);
 
         assertThat(result).isEqualTo(new AlbumRestructuring.MergeResult(target.getUuid(), 2, 1));
         assertThat(theirs.getAlbum()).isSameAs(target);
@@ -149,12 +151,144 @@ class AlbumRestructuringTest {
         suggested.setSuggestedBy("someone");
         trashed.setTrashedAt(Instant.parse("2026-12-01T00:00:00Z"));
 
-        assertThatThrownBy(() -> restructuring.merge(target.getUuid(), List.of(target.getUuid())))
+        assertThatThrownBy(() -> restructuring.merge(target.getUuid(), List.of(target.getUuid()), false))
                 .hasMessageContaining("error.album.mergeNothing");
-        assertThatThrownBy(() -> restructuring.merge(target.getUuid(), List.of(suggested.getUuid())))
+        assertThatThrownBy(() -> restructuring.merge(target.getUuid(), List.of(suggested.getUuid()), false))
                 .hasMessageContaining("error.album.suggested");
-        assertThatThrownBy(() -> restructuring.merge(target.getUuid(), List.of(trashed.getUuid())))
+        assertThatThrownBy(() -> restructuring.merge(target.getUuid(), List.of(trashed.getUuid()), false))
                 .hasMessageContaining("error.album.trashed");
+    }
+
+    private Album participants(final long id, final String title, final int... spex) {
+        final Album album = album(id, title);
+
+        album.setVisibility(Visibility.PARTICIPANTS);
+        for (final int ref : spex) {
+            album.getSpex().add(spex(ref));
+        }
+        return album;
+    }
+
+    @Test
+    void mergingAnAlbumForParticipantsIntoOneMorePeopleSeeIsRefusedUntilConfirmed() {
+        final Album party = participants(1, "Fest", 7);
+        final Album members = album(2, "Föreställning");
+        final Album open = album(3, "Öppet");
+        final Album others = participants(4, "Annan fest", 7, 8);
+        final Item photo = item(11, party);
+
+        open.setVisibility(Visibility.PUBLIC);
+        when(itemRepository.findByAlbum(party)).thenReturn(List.of(photo));
+
+        assertThatThrownBy(() -> restructuring.merge(members.getUuid(), List.of(party.getUuid()), false))
+                .isInstanceOf(WiderAudienceException.class).hasMessageContaining("error.album.wider.MEMBERS");
+        assertThatThrownBy(() -> restructuring.merge(open.getUuid(), List.of(party.getUuid()), false))
+                .isInstanceOf(WiderAudienceException.class).hasMessageContaining("error.album.wider.PUBLIC");
+        // For participants too, but also of a spex the party was not about
+        assertThatThrownBy(() -> restructuring.merge(others.getUuid(), List.of(party.getUuid()), false))
+                .isInstanceOf(WiderAudienceException.class).hasMessageContaining("error.album.wider.PARTICIPANTS");
+        assertThat(photo.getAlbum()).isSameAs(party);
+        assertThat(party.getTrashedAt()).isNull();
+
+        assertThat(restructuring.merge(members.getUuid(), List.of(party.getUuid()), true).moved()).isEqualTo(1);
+        assertThat(photo.getAlbum()).isSameAs(members);
+    }
+
+    @Test
+    void mergingIntoAnAlbumForParticipantsKeepsWhoSeesIt() {
+        final Album party = participants(1, "Fest", 7);
+        final Album same = participants(2, "Fest – Lina", 7, 8);
+        final Album members = album(3, "Föreställning");
+
+        members.getSpex().add(spex(9));
+
+        // Fewer see the others' items there, and the target's stay between those active in its own spex
+        restructuring.merge(party.getUuid(), List.of(same.getUuid(), members.getUuid()), false);
+
+        assertThat(party.getSpex()).extracting(SpexRef::getId).containsExactly(uuid(7));
+        assertThat(party.getVisibility()).isEqualTo(Visibility.PARTICIPANTS);
+    }
+
+    private UUID gather(final Item... items) {
+        final List<UUID> ids = java.util.Arrays.stream(items).map(Item::getUuid).toList();
+
+        when(itemRepository.findByUuidIn(ids)).thenReturn(List.of(items));
+        return restructuring.gather("Urval", null, ids);
+    }
+
+    @Test
+    void aNewAlbumOfItemsForParticipantsIsForThoseWhoMaySeeThemAll() {
+        final Item one = item(11, participants(1, "Fest", 7, 8));
+        final Item two = item(12, participants(2, "Efterfest", 8, 9));
+        final Item members = item(13, album(3, "Föreställning"));
+
+        gather(one, two, members);
+
+        final Album created = members.getAlbum();
+
+        assertThat(one.getAlbum()).isSameAs(created);
+        assertThat(created.getVisibility()).isEqualTo(Visibility.PARTICIPANTS);
+        assertThat(created.isParticipantsOnly()).isFalse();
+        assertThat(created.getSpex()).extracting(SpexRef::getId).containsExactly(uuid(8));
+    }
+
+    @Test
+    void aNewAlbumIsUnpublishedWhenNobodyMaySeeAllItsItems() {
+        final Item one = item(11, participants(1, "Fest", 7));
+        final Item two = item(12, participants(2, "Efterfest", 9));
+        final Item party = item(13, participants(3, "Sittning", 7));
+        final Album draft = album(4, "Utkast");
+        final Item hidden = item(14, draft);
+        final Item plain = item(15, album(5, "Föreställning"));
+
+        draft.setVisibility(Visibility.UNPUBLISHED);
+
+        // No spex in common; and one from an album only editors see
+        for (final Item[] items : List.of(new Item[]{one, two}, new Item[]{party, hidden})) {
+            gather(items);
+            assertThat(items[0].getAlbum().getVisibility()).isEqualTo(Visibility.UNPUBLISHED);
+            assertThat(items[0].getAlbum().isParticipantsOnly()).isTrue();
+        }
+        gather(plain);
+        assertThat(plain.getAlbum().getVisibility()).isEqualTo(Visibility.UNPUBLISHED);
+        assertThat(plain.getAlbum().isParticipantsOnly()).isFalse();
+    }
+
+    @Test
+    void onlyEditorsGatherItems() {
+        when(viewerService.current()).thenReturn(new Viewer(Viewer.Kind.USER, TestCallers.viewer()));
+        assertThatThrownBy(() -> restructuring.gather("Urval", null, List.of(uuid(1)))).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void mergingAnAlbumForParticipantsIntoAnUnpublishedOneMakesThatForParticipantsToo() {
+        final Album party = participants(1, "Fest", 7);
+        final Album draft = album(2, "Utkast");
+        final Album elsewhere = album(3, "Annat spex");
+
+        draft.setVisibility(Visibility.UNPUBLISHED);
+        elsewhere.setVisibility(Visibility.UNPUBLISHED);
+        elsewhere.getSpex().add(spex(9));
+
+        assertThatThrownBy(() -> restructuring.merge(elsewhere.getUuid(), List.of(party.getUuid()), false))
+                .isInstanceOf(WiderAudienceException.class).hasMessageContaining("error.album.wider.UNPUBLISHED");
+        restructuring.merge(draft.getUuid(), List.of(party.getUuid()), false);
+        assertThat(draft.isParticipantsOnly()).isTrue();
+        assertThat(draft.getSpex()).isEmpty();
+    }
+
+    @Test
+    void anAlbumSplitFromOneForParticipantsIsForThemToo() {
+        final Album party = participants(1, "Fest", 7);
+        final Item stays = item(11, party);
+        final Item goes = item(12, party);
+
+        when(itemRepository.findByAlbumAndTrashedAtIsNull(party)).thenReturn(List.of(stays, goes));
+
+        restructuring.split(party.getUuid(), List.of(goes.getUuid()), "Efterfest", null);
+
+        assertThat(goes.getAlbum().getVisibility()).isEqualTo(Visibility.PARTICIPANTS);
+        assertThat(goes.getAlbum().getSpex()).extracting(SpexRef::getId).containsExactly(uuid(7));
     }
 
     @Test

@@ -212,7 +212,7 @@ The archive has albums of every kind the migrations seed (make-up among them, wi
 The administrative UI of Keycloak can be accessed at https://auth.fgv.local.nu:8443/auth.
 The username is ``KEYCLOAK_ADMIN`` in fgv-infra-deploy's ``local/.env`` and the password is in its ``local/.docker/secrets/KEYCLOAK_ADMIN_PASSWORD``.
 
-Spexgram uses the clients ``fgv-spexgram`` (the web, and Spexgram's roles ``USER``, ``EDITOR``, ``ADMIN`` and ``SPEXIPEDIA``), ``fgv-spexgram-service`` (``SYNC`` on ``fgv-spexipedia`` for its change feed, and ``realm-management``'s ``view-users`` for editors' email addresses) and ``fgv-spexgram-mcp`` (MCP clients, see <<mcp_server>>).
+Spexgram uses the clients ``fgv-spexgram`` (the web, and Spexgram's roles ``USER``, ``EDITOR``, ``ADMIN``, ``SPEXIPEDIA``, ``NOTIFY`` and ``IMPORT``), ``fgv-spexgram-service`` (``SYNC`` on ``fgv-spexipedia`` for its change feed, ``MEDIA`` on ``fgv-spexregister`` for who took part in a spex, and ``realm-management``'s ``view-users`` for editors' email addresses) and ``fgv-spexgram-mcp`` (MCP clients, see <<mcp_server>>).
 
 The integration tests import a copy of ``fgv.json`` at ``src/integrationtest/resources/realm/fgv.json``.
 After every realm change, replace it with the new ``realm/fgv.json`` from fgv-keycloak and commit it.

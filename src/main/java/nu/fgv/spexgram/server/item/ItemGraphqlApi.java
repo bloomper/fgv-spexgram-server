@@ -139,8 +139,9 @@ public class ItemGraphqlApi {
     }
 
     @MutationMapping
-    public ItemsUpdateResult itemsUpdate(@Argument final List<UUID> ids, @Argument final ItemsInput input) {
-        return service.updateAll(ids, input);
+    public ItemsUpdateResult itemsUpdate(@Argument final List<UUID> ids, @Argument final ItemsInput input,
+                                         @Argument final @Nullable Boolean widerAudience) {
+        return service.updateAll(ids, input, Boolean.TRUE.equals(widerAudience));
     }
 
     @MutationMapping

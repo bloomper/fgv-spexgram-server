@@ -348,16 +348,30 @@ public class ImmichClient {
     }
 
     /**
-     * Deletes assets with their files at once, past Immich's trash.
+     * Deletes assets with their files at once, past Immich's trash. Immich refuses them all when one is already gone; that
+     * one is as wanted, so the others are deleted without it.
      */
     public void delete(final List<UUID> ids) {
-        if (ids.isEmpty()) {
-            return;
+        List<UUID> left = ids;
+
+        while (!left.isEmpty()) {
+            final List<UUID> batch = left;
+
+            try {
+                rest.method(org.springframework.http.HttpMethod.DELETE).uri("/assets").headers(apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(Map.of("ids", batch, "force", true))
+                        .retrieve().toBodilessEntity();
+                return;
+            } catch (final HttpClientErrorException.BadRequest e) {
+                left = batch.stream().filter(id -> asset(id).isPresent()).toList();
+                if (left.size() == batch.size()) {
+                    throw new ImmichUnavailableException(e);
+                }
+            } catch (final RestClientException e) {
+                throw new ImmichUnavailableException(e);
+            }
         }
-        call(() -> rest.method(org.springframework.http.HttpMethod.DELETE).uri("/assets").headers(apiKey())
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("ids", ids, "force", true))
-                .retrieve().toBodilessEntity());
     }
 
     /**

@@ -25,6 +25,7 @@ import nu.fgv.spexgram.server.util.StoredText;
 import nu.fgv.spexgram.server.immich.ImmichClient;
 import nu.fgv.spexgram.server.item.ItemDtos.ItemsInput;
 import nu.fgv.spexgram.server.util.error.BadRequestException;
+import nu.fgv.spexgram.server.util.error.WiderAudienceException;
 import nu.fgv.spexgram.server.visibility.Viewer;
 import nu.fgv.spexgram.server.visibility.ViewerService;
 import nu.fgv.spexgram.server.visibility.Visibility;
@@ -44,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import static nu.fgv.spexgram.server.util.TestUuids.uuid;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -215,7 +217,7 @@ class ItemServiceTest {
         when(viewerService.current()).thenReturn(new Viewer(Viewer.Kind.EDITOR, TestCallers.editor()));
         when(repository.findByUuidIn(List.of(dated.getUuid(), undated.getUuid()))).thenReturn(List.of(dated, undated));
 
-        service.updateAll(List.of(dated.getUuid(), undated.getUuid()), new ItemsInput(null, null, null, null, "1984-02-14"));
+        service.updateAll(List.of(dated.getUuid(), undated.getUuid()), new ItemsInput(null, null, null, null, "1984-02-14"), false);
 
         assertThat(dated.getTakenAt()).isEqualTo(LocalDateTime.of(1984, 2, 14, 21, 30));
         assertThat(undated.getTakenAt()).isEqualTo(LocalDateTime.of(1984, 2, 14, 12, 0));
@@ -223,10 +225,51 @@ class ItemServiceTest {
     }
 
     @Test
+    void itemsLeaveAnAlbumForParticipantsForOneMorePeopleSeeOnlyWhenConfirmed() {
+        final Album party = album(1);
+        final Album members = album(2);
+        final Album unpublished = album(3);
+        final Item photo = item(7, party);
+        final Item other = item(8, members);
+        final List<UUID> ids = List.of(photo.getUuid(), other.getUuid());
+
+        party.setVisibility(Visibility.PARTICIPANTS);
+        members.setVisibility(Visibility.MEMBERS);
+        unpublished.setVisibility(Visibility.UNPUBLISHED);
+        when(viewerService.current()).thenReturn(new Viewer(Viewer.Kind.EDITOR, TestCallers.editor()));
+        when(repository.findByUuidIn(ids)).thenReturn(List.of(photo, other));
+        for (final Album album : List.of(party, members, unpublished)) {
+            when(albumRepository.findByUuid(album.getUuid())).thenReturn(Optional.of(album));
+        }
+
+        assertThatThrownBy(() -> service.updateAll(ids, moveTo(members), false))
+                .isInstanceOf(WiderAudienceException.class).hasMessageContaining("error.album.wider.MEMBERS");
+        assertThat(photo.getAlbum()).isSameAs(party);
+
+        // Within it, or to one fewer see, needs no confirmation
+        service.updateAll(ids, moveTo(party), false);
+        assertThat(other.getAlbum()).isSameAs(party);
+        service.updateAll(ids, moveTo(members), true);
+        assertThat(photo.getAlbum()).isSameAs(members);
+        // Marked public, but no visitor has seen it, and the editor confirmed only the members
+        assertThat(photo.getVisibility()).isEqualTo(Visibility.MEMBERS);
+        photo.setAlbum(party);
+        service.updateAll(ids, moveTo(unpublished), false);
+        assertThat(photo.getAlbum()).isSameAs(unpublished);
+        // From now on that album is for participants, so its photos leave it only when confirmed
+        assertThat(unpublished.isParticipantsOnly()).isTrue();
+        assertThatThrownBy(() -> service.updateAll(ids, moveTo(members), false)).isInstanceOf(WiderAudienceException.class);
+    }
+
+    private static ItemsInput moveTo(final Album album) {
+        return new ItemsInput(null, null, null, album.getUuid(), null);
+    }
+
+    @Test
     void aDayThatIsNotOneIsRefused() {
         when(viewerService.current()).thenReturn(new Viewer(Viewer.Kind.EDITOR, TestCallers.editor()));
 
-        assertThatThrownBy(() -> service.updateAll(List.of(), new ItemsInput(null, null, null, null, "14/2")))
+        assertThatThrownBy(() -> service.updateAll(List.of(), new ItemsInput(null, null, null, null, "14/2"), false))
                 .isInstanceOf(BadRequestException.class);
     }
 

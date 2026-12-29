@@ -66,7 +66,7 @@ type Query {
     unsorted: [UnsortedDay!]!
     "EDITOR. Trashed albums and items, most recently trashed first."
     trash: Trash!
-    "EDITOR. Unpublished albums waiting to be published, e.g. after an import, newest first: outside the trash and not a member's suggestion waiting for review."
+    "EDITOR. Unpublished albums waiting to be published, e.g. after an import, newest first: outside the trash, not a member's suggestion waiting for review and not participantsOnly."
     albumsToPublish: [AlbumToPublish!]!
     "EDITOR. Spex in Spexipedia, retired ones left out, matching a title or year: each original, then its revivals, newest original first."
     spexSearch(q: String!): [Spex!]!
@@ -85,16 +85,18 @@ type Query {
 type Mutation {
     "EDITOR. New albums start unpublished."
     albumCreate(input: AlbumInput!): Album!
-    "EDITOR."
-    albumUpdate(id: ID!, input: AlbumInput!): Album!
-    "EDITOR. With items, also sets every item of the album outside the trash and review to the same visibility (members for PARTICIPANTS), except those an open report hides (skipped). PARTICIPANTS only for an album about a spex."
-    albumSetVisibility(id: ID!, visibility: Visibility!, items: Boolean = false): AlbumVisibilityResult!
-    "EDITOR. Publishes the albums given (at most 1000), or without ids every album albumsToPublish lists, for members or the public, each with its unpublished items as albumSetVisibility sets them (audit log). Contributions waiting for review and items an open report hides are left to their own review, items already published keep their visibility, and albums already published, trashed or suggested are left as they are."
+    "EDITOR. Adding a spex to an album for participants, whose participants would then see it, is refused (WIDER_AUDIENCE) unless widerAudience confirms it."
+    albumUpdate(id: ID!, input: AlbumInput!, widerAudience: Boolean = false): Album!
+    "EDITOR. With items, also sets every item of the album outside the trash and review to the same visibility (members for PARTICIPANTS), except those an open report hides (skipped). PARTICIPANTS only for an album about a spex. Publishing a member's suggestion accepts it, and the suggester is told by email. Publishing an album for participants (also an unpublished one that is participantsOnly) for members or the public is refused (WIDER_AUDIENCE) unless widerAudience confirms it; made for members, its items marked public become members' items, since no visitor has seen them."
+    albumSetVisibility(id: ID!, visibility: Visibility!, items: Boolean = false, widerAudience: Boolean = false): AlbumVisibilityResult!
+    "EDITOR. Publishes the albums given (at most 1000), or without ids every album albumsToPublish lists, for members or the public, each with its unpublished items as albumSetVisibility sets them (audit log). Contributions waiting for review and items an open report hides are left to their own review, items already published keep their visibility, and albums already published, trashed, suggested or participantsOnly are left as they are."
     albumsPublish(ids: [ID!], visibility: Visibility = MEMBERS): AlbumsPublishResult!
-    "EDITOR. Merges albums into the target: all their items move into it (the files stay in Immich) and keep their own visibility. The target keeps its own fields and gets those it lacks: its dates span all the albums, the spex are added, and it takes the cover of the first other album that has one when it has none. The other albums are put in the trash, where they can be restored. Albums that are members' suggestions waiting for review are refused."
-    albumsMerge(targetId: ID!, sourceIds: [ID!]!): AlbumMergeResult!
-    "EDITOR. Moves the items given into a new, unpublished album about the same spex, on the same dates and place, of the kind given (the album's own by default). At least one item must stay. Returns the new album."
+    "EDITOR. Merges albums into the target: all their items move into it (the files stay in Immich) and keep their own visibility. The target keeps its own fields and gets those it lacks: its dates span all the albums, the spex are added (not to an album for participants, which their participants would then see), and it takes the cover of the first other album that has one when it has none. The other albums are put in the trash, where they can be restored. Albums that are members' suggestions waiting for review are refused, and so (WIDER_AUDIENCE) is merging an album for participants into one more people see, unless widerAudience confirms it."
+    albumsMerge(targetId: ID!, sourceIds: [ID!]!, widerAudience: Boolean = false): AlbumMergeResult!
+    "EDITOR. Moves the items given into a new, unpublished album about the same spex, on the same dates and place, of the kind given (the album's own by default); one split from an album for participants is for participants too. At least one item must stay. Returns the new album."
     albumSplit(id: ID!, itemIds: [ID!]!, title: String!, kindId: ID): Album!
+    "EDITOR. Moves the items given (at most 1000), from any albums or unsorted, into a new, unpublished album without a spex. When some are from albums for participants, the new album is too, about the spex those share; it stays unpublished, participantsOnly, when they share none or some items are from an unpublished album. Returns the new album."
+    albumFromItems(title: String!, dateFrom: String, itemIds: [ID!]!): Album!
     "EDITOR. One of the album's items; null for the first."
     albumSetCover(id: ID!, itemId: ID): Album!
     "EDITOR. Its items go with it."
@@ -113,8 +115,8 @@ type Mutation {
     itemEditPhoto(id: ID!, edit: PhotoEditInput!): Item!
     "USER. Marks the items the caller may see as their favourites, or unmarks them; the items, as the caller sees them. Favourites are personal and never change what others see."
     favouritesSet(itemIds: [ID!]!, favourite: Boolean!): [Item!]!
-    "EDITOR. Changes what is given for every item; unsorted items are sorted by giving an album, and an item moved away stops being its old album's cover. Items an open report hides keep their visibility (skipped). Never PARTICIPANTS, which is for albums."
-    itemsUpdate(ids: [ID!]!, input: ItemsInput!): ItemsUpdateResult!
+    "EDITOR. Changes what is given for every item; unsorted items are sorted by giving an album, and an item moved away stops being its old album's cover. Items an open report hides keep their visibility (skipped). Never PARTICIPANTS, which is for albums. Moving items out of an album for participants into one more people see is refused (WIDER_AUDIENCE) unless widerAudience confirms it; items marked public then become members' items, unless the album is public. An unpublished album that takes them unconfirmed becomes participantsOnly."
+    itemsUpdate(ids: [ID!]!, input: ItemsInput!, widerAudience: Boolean = false): ItemsUpdateResult!
     "EDITOR."
     itemsTrash(ids: [ID!]!): [Item!]!
     "EDITOR. Items of a trashed album go back to it once it is restored."
@@ -133,7 +135,7 @@ type Mutation {
     contributionsReview(itemIds: [ID!]!, accept: Boolean!, message: String): [ContributionReview!]!
     "USER. Suggests an album, which is unpublished until an editor accepts it; the caller can contribute to it meanwhile."
     albumSuggest(input: AlbumSuggestionInput!): AlbumSuggestion!
-    "EDITOR. Accepting publishes the album for members; rejecting deletes it with its contributions. The suggester is told by email."
+    "EDITOR. Accepting publishes the album for members; rejecting puts it in the trash with everything in it. Only an open suggestion whose album is still unpublished: publishing the album in another way accepts it. The suggester is told by email."
     albumSuggestionReview(id: ID!, accept: Boolean!, message: String): AlbumSuggestion!
     "Anyone who may see the item. Visitors give an email address and a Turnstile token. I_AM_IN_IT hides the item at once until it is handled."
     reportCreate(input: ReportInput!): Report!
@@ -288,6 +290,8 @@ type Album {
     place: String
     description: String
     visibility: Visibility!
+    "Whether an unpublished album is only for those active in its spex once it is published: it was for participants, or got photos of an album that is. Bulk publishing leaves it out, and publishing it for more people is confirmed."
+    participantsOnly: Boolean!
     "The chosen cover if the viewer may see it, else the album's first item the viewer may see."
     cover: Item
     "Items the viewer may see."

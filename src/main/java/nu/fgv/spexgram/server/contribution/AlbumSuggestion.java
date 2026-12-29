@@ -39,7 +39,8 @@ import java.util.UUID;
 
 /**
  * A member's suggestion of a new album. The album is created at once, unpublished, so that the member can contribute
- * to it; an editor accepts it, which publishes it for members, or rejects it, which deletes it.
+ * to it; an editor accepts it, which publishes it for members, or rejects it, which puts the album in the trash.
+ * Publishing the album in any other way accepts it too.
  *
  * @author Anders Jacobsson
  * @since 1.0

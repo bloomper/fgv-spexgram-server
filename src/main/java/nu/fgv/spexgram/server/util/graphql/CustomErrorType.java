@@ -28,5 +28,9 @@ public enum CustomErrorType implements ErrorClassification {
     CONFLICT,
     SPEXIPEDIA_UNAVAILABLE,
     IMMICH_UNAVAILABLE,
-    DIRECTORY_UNAVAILABLE
+    DIRECTORY_UNAVAILABLE,
+    /**
+     * The change shows items to more people and is refused until the caller confirms it.
+     */
+    WIDER_AUDIENCE
 }

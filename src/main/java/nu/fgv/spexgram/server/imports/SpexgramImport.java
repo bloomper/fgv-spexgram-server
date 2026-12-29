@@ -131,7 +131,7 @@ public class SpexgramImport {
             final AlbumDtos.AlbumInput input = new AlbumDtos.AlbumInput(record.spexIds(), record.title(), albumKind(record.kind(), batch),
                     record.dateFrom(), record.dateTo(), record.place(), record.description());
 
-            return existing == null ? albums.create(input).id() : albums.update(existing, input).id();
+            return existing == null ? albums.create(input).id() : albums.update(existing, input, false).id();
         }
 
         @Override

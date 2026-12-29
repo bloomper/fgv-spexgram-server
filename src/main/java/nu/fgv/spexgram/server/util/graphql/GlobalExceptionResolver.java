@@ -28,6 +28,7 @@ import nu.fgv.spexgram.server.util.error.ConflictException;
 import nu.fgv.spexgram.server.util.error.DirectoryUnavailableException;
 import nu.fgv.spexgram.server.util.error.ResourceNotFoundException;
 import nu.fgv.spexgram.server.util.error.SpexipediaUnavailableException;
+import nu.fgv.spexgram.server.util.error.WiderAudienceException;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -87,6 +88,7 @@ public class GlobalExceptionResolver extends DataFetcherExceptionResolverAdapter
             case final BadRequestException e -> localized(ErrorType.BAD_REQUEST, e, environment);
             case final ResourceNotFoundException e -> localized(ErrorType.NOT_FOUND, e, environment);
             case final ConflictException e -> localized(CustomErrorType.CONFLICT, e, environment);
+            case final WiderAudienceException e -> localized(CustomErrorType.WIDER_AUDIENCE, e, environment);
             case final ImmichUnavailableException e -> localized(CustomErrorType.IMMICH_UNAVAILABLE, e, environment);
             case final SpexipediaUnavailableException e ->
                     localized(CustomErrorType.SPEXIPEDIA_UNAVAILABLE, e, environment);

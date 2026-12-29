@@ -79,6 +79,7 @@ public class ContributionService {
     private final AlbumRepository albumRepository;
     private final ContributionReviewRepository reviewRepository;
     private final AlbumSuggestionRepository suggestionRepository;
+    private final SuggestionOutcomes outcomes;
     private final ContributionQuota quota;
     private final ItemIntake intake;
     private final ItemService itemService;
@@ -95,7 +96,8 @@ public class ContributionService {
     @SuppressWarnings("java:S107")
     public ContributionService(final ItemRepository itemRepository, final AlbumRepository albumRepository,
                                final ContributionReviewRepository reviewRepository,
-                               final AlbumSuggestionRepository suggestionRepository, final ContributionQuota quota,
+                               final AlbumSuggestionRepository suggestionRepository, final SuggestionOutcomes outcomes,
+                               final ContributionQuota quota,
                                final ItemIntake intake, final ItemService itemService, final ItemViews views,
                                final AlbumService albumService, final AlbumKindService kindService,
                                final ViewerService viewerService, final AuditService auditService,
@@ -105,6 +107,7 @@ public class ContributionService {
         this.albumRepository = albumRepository;
         this.reviewRepository = reviewRepository;
         this.suggestionRepository = suggestionRepository;
+        this.outcomes = outcomes;
         this.quota = quota;
         this.intake = intake;
         this.itemService = itemService;
@@ -175,9 +178,16 @@ public class ContributionService {
         final ItemViews.Context context = views.context(viewer);
 
         return itemRepository.findByUploadedBySubjectAndContributionStatusIsNotNullOrderByCreatedAtDesc(caller.subject()).stream()
-                .filter(item -> !item.isTrashed())
+                .filter(ContributionService::outsideTheTrash)
                 .map(item -> views.toDto(item, context))
                 .toList();
+    }
+
+    /**
+     * Whether neither the item nor its album is in the trash, e.g. with a rejected suggestion.
+     */
+    private static boolean outsideTheTrash(final Item item) {
+        return !item.isTrashed() && (item.getAlbum() == null || !item.getAlbum().isTrashed());
     }
 
     /**
@@ -192,7 +202,7 @@ public class ContributionService {
         final ItemViews.Context context = views.context(viewer);
 
         return itemRepository.findByContributionStatusOrderByCreatedAtAsc(ContributionStatus.WAITING).stream()
-                .filter(item -> !item.isTrashed())
+                .filter(ContributionService::outsideTheTrash)
                 .filter(item -> albumId == null || (item.getAlbum() != null && albumId.equals(item.getAlbum().getUuid())))
                 .map(item -> views.toDto(item, context))
                 .toList();
@@ -283,6 +293,11 @@ public class ContributionService {
                 .toList();
     }
 
+    /**
+     * Accepts an open suggestion, which publishes its album for members, or rejects it, which puts the album in the trash
+     * with everything in it, since editors and others may have added to it; an admin deletes it for good. Only an album
+     * that is still unpublished and still suggested is touched.
+     */
     @Transactional
     public AlbumSuggestionDto reviewSuggestion(final UUID id, final boolean accept, final @Nullable String text) {
         final Caller caller = viewerService.current().requireEditor();
@@ -290,46 +305,34 @@ public class ContributionService {
                 .filter(found -> found.getStatus() == AlbumSuggestion.Status.OPEN)
                 .orElseThrow(() -> new ResourceNotFoundException(AlbumSuggestion.class, id));
         final Album album = suggestion.getAlbum();
+        final String message = message(text);
 
-        suggestion.setStatus(accept ? AlbumSuggestion.Status.ACCEPTED : AlbumSuggestion.Status.REJECTED);
-        suggestion.setMessage(message(text));
-        suggestion.setHandledBy(caller.subject());
-        suggestion.setHandledAt(clock.instant());
-        if (album != null) {
-            if (accept) {
-                album.setSuggestedBy(null);
-                album.setVisibility(Visibility.MEMBERS);
-                auditService.record("REVIEW", "ALBUM", album.getUuid(), StoredText.of("audit.album.acceptProposal", album.getTitle()));
-            } else {
-                suggestion.setAlbum(null);
-                albumService.deleteWithItems(album, false);
-                auditService.record("REVIEW", "ALBUM", album.getUuid(), StoredText.of("audit.album.rejectProposal", album.getTitle()));
+        if (album != null && (album.getVisibility() != Visibility.UNPUBLISHED || album.getSuggestedBy() == null)) {
+            throw new BadRequestException("error.suggestion.published");
+        }
+        if (accept) {
+            if (album == null) {
+                throw new BadRequestException("error.suggestion.albumGone");
             }
+            if (album.isTrashed()) {
+                throw new BadRequestException("error.album.trashed");
+            }
+            // It got photos of an album for participants: its own page asks who is to see them
+            if (album.isForParticipants()) {
+                throw new BadRequestException("error.suggestion.forParticipants");
+            }
+            album.setSuggestedBy(null);
+            album.setVisibility(Visibility.MEMBERS);
+            auditService.record("REVIEW", "ALBUM", album.getUuid(), StoredText.of("audit.album.acceptProposal", album.getTitle()));
+        } else if (album != null) {
+            // An ordinary unpublished album should an editor restore it
+            album.setSuggestedBy(null);
+            suggestion.setAlbum(null);
+            albumService.trash(album.getUuid());
+            auditService.record("REVIEW", "ALBUM", album.getUuid(), StoredText.of("audit.album.rejectProposal", album.getTitle()));
         }
-        tellSuggester(suggestion);
+        outcomes.close(suggestion, accept ? AlbumSuggestion.Status.ACCEPTED : AlbumSuggestion.Status.REJECTED, message, caller);
         return toDto(suggestion, true);
-    }
-
-    private void tellSuggester(final AlbumSuggestion suggestion) {
-        try {
-            directory.user(suggestion.getSuggestedBySubject()).ifPresent(recipient -> {
-                final List<String> lines = new ArrayList<>();
-                final boolean accepted = suggestion.getStatus() == AlbumSuggestion.Status.ACCEPTED;
-
-                lines.add(mailer.text(accepted ? "mail.suggestion.accepted" : "mail.suggestion.rejected", recipient.locale(), suggestion.getTitle()));
-                if (suggestion.getMessage() != null) {
-                    lines.add("");
-                    lines.add(suggestion.getMessage());
-                }
-                if (accepted && suggestion.getAlbum() != null) {
-                    lines.add("");
-                    lines.add(mailer.link("/albums/" + suggestion.getAlbum().getUuid()));
-                }
-                mailer.send(recipient.email(), mailer.text("mail.suggestion.subject", recipient.locale(), suggestion.getTitle()), lines);
-            });
-        } catch (final DirectoryUnavailableException e) {
-            log.warn("Could not read the suggester's address in Keycloak, so they are not told of the review of suggestion {}", suggestion.getUuid());
-        }
     }
 
     // ---------------------------------------------------------------------------------------------- jobs

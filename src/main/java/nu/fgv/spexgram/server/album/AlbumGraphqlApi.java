@@ -159,13 +159,15 @@ public class AlbumGraphqlApi {
     }
 
     @MutationMapping
-    public AlbumDto albumUpdate(@Argument final UUID id, @Argument final AlbumInput input) {
-        return service.update(id, input);
+    public AlbumDto albumUpdate(@Argument final UUID id, @Argument final AlbumInput input,
+                                @Argument final @Nullable Boolean widerAudience) {
+        return service.update(id, input, Boolean.TRUE.equals(widerAudience));
     }
 
     @MutationMapping
-    public AlbumVisibilityResult albumSetVisibility(@Argument final UUID id, @Argument final Visibility visibility, @Argument final @Nullable Boolean items) {
-        return service.setVisibility(id, visibility, Boolean.TRUE.equals(items));
+    public AlbumVisibilityResult albumSetVisibility(@Argument final UUID id, @Argument final Visibility visibility,
+                                                    @Argument final @Nullable Boolean items, @Argument final @Nullable Boolean widerAudience) {
+        return service.setVisibility(id, visibility, Boolean.TRUE.equals(items), Boolean.TRUE.equals(widerAudience));
     }
 
     @QueryMapping
@@ -182,8 +184,9 @@ public class AlbumGraphqlApi {
     }
 
     @MutationMapping
-    public AlbumMergeResultDto albumsMerge(@Argument final UUID targetId, @Argument final List<UUID> sourceIds) {
-        final AlbumRestructuring.MergeResult result = restructuring.merge(targetId, sourceIds);
+    public AlbumMergeResultDto albumsMerge(@Argument final UUID targetId, @Argument final List<UUID> sourceIds,
+                                            @Argument final @Nullable Boolean widerAudience) {
+        final AlbumRestructuring.MergeResult result = restructuring.merge(targetId, sourceIds, Boolean.TRUE.equals(widerAudience));
 
         return new AlbumMergeResultDto(Objects.requireNonNull(service.album(result.albumId())), result.moved(), result.trashed());
     }
@@ -192,6 +195,12 @@ public class AlbumGraphqlApi {
     public AlbumDto albumSplit(@Argument final UUID id, @Argument final List<UUID> itemIds, @Argument final String title,
                                @Argument final @Nullable UUID kindId) {
         return Objects.requireNonNull(service.album(restructuring.split(id, itemIds, title, kindId)));
+    }
+
+    @MutationMapping
+    public AlbumDto albumFromItems(@Argument final String title, @Argument final @Nullable String dateFrom,
+                                   @Argument final List<UUID> itemIds) {
+        return Objects.requireNonNull(service.album(restructuring.gather(title, dateFrom, itemIds)));
     }
 
     @MutationMapping

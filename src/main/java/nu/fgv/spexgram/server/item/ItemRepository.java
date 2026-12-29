@@ -20,6 +20,7 @@ package nu.fgv.spexgram.server.item;
 import nu.fgv.spexgram.server.album.Album;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -77,6 +78,13 @@ public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificat
      */
     @Query("SELECT DISTINCT r.item.id FROM Report r WHERE r.status = nu.fgv.spexgram.server.report.Report.Status.OPEN AND r.hiddenFrom IS NOT NULL AND r.item IN :items")
     Set<Long> findHiddenByOpenReports(@Param("items") Collection<Item> items);
+
+    /**
+     * Makes open reports that hide one of these items give it back to members, not to the public, once it is kept.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE Report r SET r.hiddenFrom = nu.fgv.spexgram.server.visibility.Visibility.MEMBERS WHERE r.status = nu.fgv.spexgram.server.report.Report.Status.OPEN AND r.hiddenFrom = nu.fgv.spexgram.server.visibility.Visibility.PUBLIC AND r.item IN :items")
+    void notPublicAfterOpenReports(@Param("items") Collection<Item> items);
 
     @Query("SELECT i.immichAssetId FROM Item i WHERE i.immichAssetId IS NOT NULL")
     Set<UUID> findAllAssetIds();

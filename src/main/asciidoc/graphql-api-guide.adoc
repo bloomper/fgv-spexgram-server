@@ -33,6 +33,8 @@ The GraphQL API provides the error code in ``extensions.classification`` and a m
 |``NOT_FOUND``|The resource does not exist. Also returned for an album or item the user may not see, so that a link does not tell whether it exists.
 |``BAD_REQUEST``|The input breaks a rule, e.g. a visitor's report without a passing Turnstile token.
 |``CONFLICT``|Someone else changed the resource since the user read it. Ask them to reload.
+
+|``WIDER_AUDIENCE``|The change would show photos of an album for participants to more people. Ask the user, then repeat the call with ``widerAudience: true``.
 |``IMMICH_UNAVAILABLE``|Immich cannot be reached. Albums and captions are still shown; uploads are refused.
 |``SPEXIPEDIA_UNAVAILABLE``|Spexipedia cannot be reached. Only ``spexSearch`` and picking a new spex fail.
 |``DIRECTORY_UNAVAILABLE``|The FGV realm's users cannot be read in Keycloak.
@@ -57,13 +59,16 @@ Spexgram Server uses the following roles, which are client roles on ``fgv-spexgr
 
 |===
 
-Albums and items each have a visibility: ``UNPUBLISHED``, ``MEMBERS`` or ``PUBLIC``.
+Albums and items each have a visibility: ``UNPUBLISHED``, ``MEMBERS`` or ``PUBLIC``; an album about a spex can also be for its ``PARTICIPANTS``, the members active in it, and its items are then seen the same way whatever their own visibility.
 An item is seen with the narrower of its own and its album's (``Item.effectiveVisibility``), except that an item marked ``PUBLIC`` is public on its own in an album for members: visitors reach it by its id and from other applications, but its ``album`` is null for them and the album is not listed.
 Nothing in an unpublished or trashed album, and no trashed, unsorted, processing or failed item, is shown outside the editors.
 New albums start unpublished; editors' uploads start as members' items; contributions start unpublished, waiting for review.
 ``albumSetVisibility`` with ``items: true`` sets the album's items too; ``Album.visibilityCounts`` tells editors how many items would become public.
+Since only the album says that items are for participants, moving them (``itemsUpdate``) or merging their album (``albumsMerge``) into an album more people see, publishing it for more people (``albumSetVisibility``) and adding a spex to it (``albumUpdate``) are refused with ``WIDER_AUDIENCE``, until the call is repeated with ``widerAudience: true``.
+An unpublished album that was for participants, or got their photos, is ``participantsOnly``: the same applies to it, and bulk publishing leaves it out.
+Items marked ``PUBLIC`` that leave participants for members become members' items, since no visitor has seen them.
 Items an open report hides (5.5) keep their visibility through ``albumSetVisibility`` and ``itemsUpdate`` until the report is handled; both answer how many they ``skipped``.
-After an import, many albums wait to be published: ``albumsToPublish`` lists the unpublished albums outside the trash that are not members' suggestions, with how many of their unpublished items would be published with them and how many are ``held`` (contributions waiting for review and items an open report hides, which have their own review).
+After an import, many albums wait to be published: ``albumsToPublish`` lists the unpublished albums outside the trash that are neither members' suggestions nor ``participantsOnly``, with how many of their unpublished items would be published with them and how many are ``held`` (contributions waiting for review and items an open report hides, which have their own review).
 ``albumsPublish(ids, visibility)`` publishes the albums given, or without ids all of them, for members (the default) or the public, each with its unpublished items as ``albumSetVisibility`` does; items already published keep their visibility. It answers how many albums and items it published.
 
 Every service resolves the viewer and filters what it returns; GraphQL operations hold no rules of their own.
@@ -99,6 +104,7 @@ A video longer than ``Settings.maxVideoMinutes`` is rejected then (``ItemFailure
 
 ``albumSuggestions`` and ``reports`` list the caller's own, or everyone's for editors unless ``mine``; ``open`` picks open or handled ones, and without it they list all.
 ``Album.suggested`` tells anyone who may see the album whether it is a member's suggestion still waiting for review.
+``albumSuggestionReview`` accepts a suggestion, which publishes the album for members, or rejects it, which puts the album in the trash with everything in it; publishing the album in another way accepts it.
 
 Members contribute to albums for members or the public, and to albums they suggested (``albumSuggest``), at most ``contributionMaxItems`` items and ``contributionMaxGb`` GB a day.
 Editors see ``contributions`` and review them with ``contributionsReview``: accepted ones become members' items, rejected ones are deleted from Immich at once.

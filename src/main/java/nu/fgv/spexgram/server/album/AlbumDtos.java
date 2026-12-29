@@ -39,12 +39,13 @@ public final class AlbumDtos {
     /**
      * An album. Its cover, item count and items depend on the viewer and are resolved per field.
      *
+     * @param participantsOnly whether an unpublished album is only for participants once published
      * @param suggested   whether a member suggested it and it waits for review
      * @param coverItemId the chosen cover
      */
     public record AlbumDto(UUID id, String title, AlbumKindDto kind, List<AlbumSpexDto> spex, @Nullable String dateFrom,
                            @Nullable String dateTo, @Nullable String place, @Nullable String description,
-                           Visibility visibility, boolean suggested, @Nullable Long coverItemId,
+                           Visibility visibility, boolean participantsOnly, boolean suggested, @Nullable Long coverItemId,
                            @Nullable Instant trashedAt, Instant createdAt, @Nullable Instant lastModifiedAt) {
     }
 
