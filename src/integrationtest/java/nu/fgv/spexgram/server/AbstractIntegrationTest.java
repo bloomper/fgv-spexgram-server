@@ -64,6 +64,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -110,7 +111,9 @@ public abstract class AbstractIntegrationTest {
     protected static final String SPEX_ID = "00000000-0000-7000-8000-000000000001";
     protected static final String SPEXREGISTER_GRAPHQL = "/spexregister/api/graphql";
     protected static final String IMMICH_VERSION = "v4.0.1";
-    protected static final WireMockServer WIREMOCK = new WireMockServer(options().dynamicPort());
+    // Bound to 127.0.0.1, as the application (server.address): bound to every address, it may get a port that another
+    // program listens on there, which then gets the requests
+    protected static final WireMockServer WIREMOCK = new WireMockServer(options().bindAddress("127.0.0.1").dynamicPort());
     protected static final Path DATA = Path.of("build/integrationtest-data").toAbsolutePath();
     private static final String REALM = "fgv";
     private static final JacksonJsonParser JSON = new JacksonJsonParser();
@@ -187,8 +190,11 @@ public abstract class AbstractIntegrationTest {
         return "http://%s:%d".formatted(IMMICH.getHost(), IMMICH.getMappedPort(2283));
     }
 
+    /**
+     * A port free at 127.0.0.1, where GreenMail listens.
+     */
     private static int freePort() {
-        try (ServerSocket socket = new ServerSocket(0)) {
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             return socket.getLocalPort();
         } catch (final IOException e) {
             throw new IllegalStateException(e);
