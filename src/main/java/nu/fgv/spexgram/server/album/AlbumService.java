@@ -31,6 +31,7 @@ import nu.fgv.spexgram.server.album.AlbumDtos.AlbumsPublishResult;
 import nu.fgv.spexgram.server.album.AlbumDtos.CategoryDto;
 import nu.fgv.spexgram.server.album.AlbumDtos.PlaceDto;
 import nu.fgv.spexgram.server.audit.AuditService;
+import nu.fgv.spexgram.server.contribution.SuggestionOutcomes;
 import nu.fgv.spexgram.server.util.StoredText;
 import nu.fgv.spexgram.server.immich.ImmichClient;
 import nu.fgv.spexgram.server.item.ContributionStatus;
@@ -107,13 +108,15 @@ public class AlbumService {
     private final ViewerService viewerService;
     private final AuditService auditService;
     private final ImmichClient immichClient;
+    private final SuggestionOutcomes suggestions;
     private final Clock clock;
 
     @SuppressWarnings("java:S107")
     public AlbumService(final AlbumRepository repository, final ItemRepository itemRepository,
                         final AlbumKindService kindService, final SpexService spexService,
                         final ViewerService viewerService, final AuditService auditService,
-                        final ImmichClient immichClient, final Clock clock) {
+                        final ImmichClient immichClient, final SuggestionOutcomes suggestions,
+                        final Clock clock) {
         this.repository = repository;
         this.itemRepository = itemRepository;
         this.kindService = kindService;
@@ -121,6 +124,7 @@ public class AlbumService {
         this.viewerService = viewerService;
         this.auditService = auditService;
         this.immichClient = immichClient;
+        this.suggestions = suggestions;
         this.clock = clock;
     }
 
@@ -603,8 +607,8 @@ public class AlbumService {
         }
         album.setVisibility(visibility);
         if (visibility != Visibility.UNPUBLISHED) {
-            // Publishing ends a suggestion's waiting
-            album.setSuggestedBy(null);
+            // Publishing accepts a member's suggestion that waits
+            suggestions.published(album, viewerService.current().requireEditor());
         }
         // An item is never for participants itself: in an album for participants, it is for members and follows the album
         final Visibility itemVisibility = visibility == Visibility.PARTICIPANTS ? Visibility.MEMBERS : visibility;

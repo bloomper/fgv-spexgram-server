@@ -87,7 +87,7 @@ type Mutation {
     albumCreate(input: AlbumInput!): Album!
     "EDITOR."
     albumUpdate(id: ID!, input: AlbumInput!): Album!
-    "EDITOR. With items, also sets every item of the album outside the trash and review to the same visibility (members for PARTICIPANTS), except those an open report hides (skipped). PARTICIPANTS only for an album about a spex."
+    "EDITOR. With items, also sets every item of the album outside the trash and review to the same visibility (members for PARTICIPANTS), except those an open report hides (skipped). PARTICIPANTS only for an album about a spex. Publishing a member's suggestion accepts it, and the suggester is told by email."
     albumSetVisibility(id: ID!, visibility: Visibility!, items: Boolean = false): AlbumVisibilityResult!
     "EDITOR. Publishes the albums given (at most 1000), or without ids every album albumsToPublish lists, for members or the public, each with its unpublished items as albumSetVisibility sets them (audit log). Contributions waiting for review and items an open report hides are left to their own review, items already published keep their visibility, and albums already published, trashed or suggested are left as they are."
     albumsPublish(ids: [ID!], visibility: Visibility = MEMBERS): AlbumsPublishResult!
@@ -133,7 +133,7 @@ type Mutation {
     contributionsReview(itemIds: [ID!]!, accept: Boolean!, message: String): [ContributionReview!]!
     "USER. Suggests an album, which is unpublished until an editor accepts it; the caller can contribute to it meanwhile."
     albumSuggest(input: AlbumSuggestionInput!): AlbumSuggestion!
-    "EDITOR. Accepting publishes the album for members; rejecting deletes it with its contributions. The suggester is told by email."
+    "EDITOR. Accepting publishes the album for members; rejecting puts it in the trash with everything in it. Only an open suggestion whose album is still unpublished: publishing the album in another way accepts it. The suggester is told by email."
     albumSuggestionReview(id: ID!, accept: Boolean!, message: String): AlbumSuggestion!
     "Anyone who may see the item. Visitors give an email address and a Turnstile token. I_AM_IN_IT hides the item at once until it is handled."
     reportCreate(input: ReportInput!): Report!

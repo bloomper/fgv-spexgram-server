@@ -99,6 +99,7 @@ A video longer than ``Settings.maxVideoMinutes`` is rejected then (``ItemFailure
 
 ``albumSuggestions`` and ``reports`` list the caller's own, or everyone's for editors unless ``mine``; ``open`` picks open or handled ones, and without it they list all.
 ``Album.suggested`` tells anyone who may see the album whether it is a member's suggestion still waiting for review.
+``albumSuggestionReview`` accepts a suggestion, which publishes the album for members, or rejects it, which puts the album in the trash with everything in it; publishing the album in another way accepts it.
 
 Members contribute to albums for members or the public, and to albums they suggested (``albumSuggest``), at most ``contributionMaxItems`` items and ``contributionMaxGb`` GB a day.
 Editors see ``contributions`` and review them with ``contributionsReview``: accepted ones become members' items, rejected ones are deleted from Immich at once.

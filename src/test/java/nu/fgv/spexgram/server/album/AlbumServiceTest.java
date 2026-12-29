@@ -18,6 +18,7 @@ package nu.fgv.spexgram.server.album;
 import nu.fgv.spexgram.server.TestCallers;
 import nu.fgv.spexgram.server.TestClock;
 import nu.fgv.spexgram.server.audit.AuditService;
+import nu.fgv.spexgram.server.contribution.SuggestionOutcomes;
 import nu.fgv.spexgram.server.immich.ImmichClient;
 import nu.fgv.spexgram.server.item.ContributionStatus;
 import nu.fgv.spexgram.server.item.Item;
@@ -86,6 +87,8 @@ class AlbumServiceTest {
     private AuditService auditService;
     @Mock
     private ImmichClient immichClient;
+    @Mock
+    private SuggestionOutcomes suggestions;
 
     private AlbumService service;
 
@@ -121,7 +124,7 @@ class AlbumServiceTest {
     @BeforeEach
     void setUp() {
         service = new AlbumService(repository, itemRepository, kindService, spexService, viewerService, auditService,
-                immichClient, new TestClock(Instant.parse("2026-11-17T10:00:00Z")));
+                immichClient, suggestions, new TestClock(Instant.parse("2026-11-17T10:00:00Z")));
         lenient().when(viewerService.current()).thenReturn(MEMBER);
     }
 
@@ -225,6 +228,26 @@ class AlbumServiceTest {
         assertThat(service.publish(null, Visibility.MEMBERS)).isEqualTo(new AlbumDtos.AlbumsPublishResult(1, 0));
         assertThat(waiting.getVisibility()).isEqualTo(Visibility.MEMBERS);
         verify(auditService, times(1)).record(anyString(), anyString(), any(UUID.class), any());
+    }
+
+    @Test
+    void publishingAnAlbumFromItsPageOrInBulkAcceptsTheSuggestionOfItButUnpublishingDoesNot() {
+        final Album suggested = unpublished(1, "Kräftskivan");
+        final Album waiting = unpublished(2, "Rephelg");
+
+        suggested.setSuggestedBy("medlem");
+        when(viewerService.current()).thenReturn(EDITOR);
+        when(repository.findByUuid(suggested.getUuid())).thenReturn(Optional.of(suggested));
+        when(repository.findByUuid(waiting.getUuid())).thenReturn(Optional.of(waiting));
+
+        service.setVisibility(suggested.getUuid(), Visibility.UNPUBLISHED, false);
+        verify(suggestions, never()).published(any(), any());
+        assertThat(suggested.getSuggestedBy()).isEqualTo("medlem");
+
+        service.setVisibility(suggested.getUuid(), Visibility.PUBLIC, false);
+        verify(suggestions).published(suggested, TestCallers.editor());
+        service.publish(List.of(waiting.getUuid()), Visibility.MEMBERS);
+        verify(suggestions).published(waiting, TestCallers.editor());
     }
 
     @Test

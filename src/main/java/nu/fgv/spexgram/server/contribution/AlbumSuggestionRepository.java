@@ -17,6 +17,7 @@
 
 package nu.fgv.spexgram.server.contribution;
 
+import nu.fgv.spexgram.server.album.Album;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.Instant;
@@ -33,6 +34,8 @@ import java.util.UUID;
 public interface AlbumSuggestionRepository extends JpaRepository<AlbumSuggestion, Long> {
 
     Optional<AlbumSuggestion> findByUuid(UUID uuid);
+
+    List<AlbumSuggestion> findByAlbumAndStatus(Album album, AlbumSuggestion.Status status);
 
     List<AlbumSuggestion> findByStatusOrderByCreatedAtAsc(AlbumSuggestion.Status status);
 
