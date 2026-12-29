@@ -22,6 +22,7 @@ import nu.fgv.spexgram.server.album.Album;
 import nu.fgv.spexgram.server.album.AlbumDtos.VisibilityCount;
 import nu.fgv.spexgram.server.album.AlbumRepository;
 import nu.fgv.spexgram.server.album.AlbumService;
+import nu.fgv.spexgram.server.album.WiderAudience;
 import nu.fgv.spexgram.server.audit.AuditService;
 import nu.fgv.spexgram.server.util.StoredText;
 import nu.fgv.spexgram.server.immich.ImmichClient;
@@ -453,10 +454,11 @@ public class ItemService {
 
     /**
      * Changes what is given for every item. Items an open report hides keep their visibility until it is handled, and are
-     * counted as skipped; an item moved to another album stops being its old album's cover.
+     * counted as skipped; an item moved to another album stops being its old album's cover. Items leave an album for
+     * participants for one more people see only when confirmed (widerAudience).
      */
     @Transactional
-    public ItemsUpdateResult updateAll(final List<UUID> ids, final ItemsInput input) {
+    public ItemsUpdateResult updateAll(final List<UUID> ids, final ItemsInput input, final boolean widerAudience) {
         final Viewer viewer = viewerService.current();
 
         viewer.requireEditor();
@@ -467,6 +469,10 @@ public class ItemService {
         final List<Item> items = editable(ids);
         final Album album = input.albumId() == null ? null : albumRepository.findByUuid(input.albumId())
                 .orElseThrow(() -> new ResourceNotFoundException(Album.class, input.albumId()));
+
+        if (album != null) {
+            WiderAudience.requireConfirmed(items.stream().map(Item::getAlbum).filter(Objects::nonNull).toList(), album, widerAudience);
+        }
 
         final Set<Long> hidden = input.visibility() == null || items.isEmpty() ? Set.of() : repository.findHiddenByOpenReports(items);
         final LocalDate day = takenDay(input.takenDate());

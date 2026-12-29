@@ -82,10 +82,12 @@ public class AlbumRestructuring {
      * EDITOR. Moves the items of the other albums into the target, which keeps its own fields and gets those it lacks
      * (the dates span all the albums, the spex are added), and, when it has none, the cover of the first other album
      * that has one. Items keep their own visibility. The other albums are put in the trash. An album that is a member's
-     * suggestion waiting for review is left to that review.
+     * suggestion waiting for review is left to that review. An album for participants is merged into one more people see only
+     * when confirmed (widerAudience), and a target for participants does not get the others' spex, whose participants
+     * would see its items.
      */
     @Transactional
-    public MergeResult merge(final UUID targetId, final List<UUID> sourceIds) {
+    public MergeResult merge(final UUID targetId, final List<UUID> sourceIds, final boolean widerAudience) {
         viewerService.current().requireEditor();
 
         final List<UUID> others = sourceIds.stream().distinct().filter(id -> !id.equals(targetId)).toList();
@@ -99,6 +101,9 @@ public class AlbumRestructuring {
 
         final Album target = mergeable(targetId);
         final List<Album> sources = others.stream().map(this::mergeable).toList();
+
+        WiderAudience.requireConfirmed(sources, target, widerAudience);
+
         int moved = 0;
 
         for (final Album source : sources) {
@@ -121,7 +126,9 @@ public class AlbumRestructuring {
 
     /**
      * EDITOR. Moves the items given into a new, unpublished album about the same spex, on the same dates and place, of
-     * the kind given (the album's own by default). At least one item must stay. Returns the new album.
+     * the kind given (the album's own by default). One split from an album for participants is for participants too: as an
+     * unpublished one it could be published for every member with the others waiting. At least one item must stay. Returns
+     * the new album.
      */
     @Transactional
     public UUID split(final UUID albumId, final List<UUID> itemIds, final String title, final @Nullable UUID kindId) {
@@ -149,7 +156,7 @@ public class AlbumRestructuring {
         created.setDateFrom(source.getDateFrom());
         created.setDateTo(source.getDateTo());
         created.setPlace(source.getPlace());
-        created.setVisibility(Visibility.UNPUBLISHED);
+        created.setVisibility(source.getVisibility() == Visibility.PARTICIPANTS ? Visibility.PARTICIPANTS : Visibility.UNPUBLISHED);
         source.getSpex().forEach(ref -> created.getSpex().add(copy(ref)));
         repository.save(created);
         wanted.forEach(id -> ItemService.moveTo(own.get(id), created));
@@ -183,6 +190,9 @@ public class AlbumRestructuring {
         }
         if (blank(target.getDescription())) {
             target.setDescription(source.getDescription());
+        }
+        if (target.getVisibility() == Visibility.PARTICIPANTS) {
+            return;
         }
         source.getSpex().stream()
                 .filter(ref -> target.getSpex().size() < AlbumService.MAX_SPEX

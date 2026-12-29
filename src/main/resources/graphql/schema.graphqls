@@ -91,9 +91,9 @@ type Mutation {
     albumSetVisibility(id: ID!, visibility: Visibility!, items: Boolean = false): AlbumVisibilityResult!
     "EDITOR. Publishes the albums given (at most 1000), or without ids every album albumsToPublish lists, for members or the public, each with its unpublished items as albumSetVisibility sets them (audit log). Contributions waiting for review and items an open report hides are left to their own review, items already published keep their visibility, and albums already published, trashed or suggested are left as they are."
     albumsPublish(ids: [ID!], visibility: Visibility = MEMBERS): AlbumsPublishResult!
-    "EDITOR. Merges albums into the target: all their items move into it (the files stay in Immich) and keep their own visibility. The target keeps its own fields and gets those it lacks: its dates span all the albums, the spex are added, and it takes the cover of the first other album that has one when it has none. The other albums are put in the trash, where they can be restored. Albums that are members' suggestions waiting for review are refused."
-    albumsMerge(targetId: ID!, sourceIds: [ID!]!): AlbumMergeResult!
-    "EDITOR. Moves the items given into a new, unpublished album about the same spex, on the same dates and place, of the kind given (the album's own by default). At least one item must stay. Returns the new album."
+    "EDITOR. Merges albums into the target: all their items move into it (the files stay in Immich) and keep their own visibility. The target keeps its own fields and gets those it lacks: its dates span all the albums, the spex are added (not to an album for participants, which their participants would then see), and it takes the cover of the first other album that has one when it has none. The other albums are put in the trash, where they can be restored. Albums that are members' suggestions waiting for review are refused, and so (WIDER_AUDIENCE) is merging an album for participants into one more people see, unless widerAudience confirms it."
+    albumsMerge(targetId: ID!, sourceIds: [ID!]!, widerAudience: Boolean = false): AlbumMergeResult!
+    "EDITOR. Moves the items given into a new, unpublished album about the same spex, on the same dates and place, of the kind given (the album's own by default); one split from an album for participants is for participants too. At least one item must stay. Returns the new album."
     albumSplit(id: ID!, itemIds: [ID!]!, title: String!, kindId: ID): Album!
     "EDITOR. One of the album's items; null for the first."
     albumSetCover(id: ID!, itemId: ID): Album!
@@ -113,8 +113,8 @@ type Mutation {
     itemEditPhoto(id: ID!, edit: PhotoEditInput!): Item!
     "USER. Marks the items the caller may see as their favourites, or unmarks them; the items, as the caller sees them. Favourites are personal and never change what others see."
     favouritesSet(itemIds: [ID!]!, favourite: Boolean!): [Item!]!
-    "EDITOR. Changes what is given for every item; unsorted items are sorted by giving an album, and an item moved away stops being its old album's cover. Items an open report hides keep their visibility (skipped). Never PARTICIPANTS, which is for albums."
-    itemsUpdate(ids: [ID!]!, input: ItemsInput!): ItemsUpdateResult!
+    "EDITOR. Changes what is given for every item; unsorted items are sorted by giving an album, and an item moved away stops being its old album's cover. Items an open report hides keep their visibility (skipped). Never PARTICIPANTS, which is for albums. Moving items out of an album for participants into one more people see is refused (WIDER_AUDIENCE) unless widerAudience confirms it."
+    itemsUpdate(ids: [ID!]!, input: ItemsInput!, widerAudience: Boolean = false): ItemsUpdateResult!
     "EDITOR."
     itemsTrash(ids: [ID!]!): [Item!]!
     "EDITOR. Items of a trashed album go back to it once it is restored."

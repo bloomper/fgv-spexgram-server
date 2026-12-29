@@ -182,8 +182,9 @@ public class AlbumGraphqlApi {
     }
 
     @MutationMapping
-    public AlbumMergeResultDto albumsMerge(@Argument final UUID targetId, @Argument final List<UUID> sourceIds) {
-        final AlbumRestructuring.MergeResult result = restructuring.merge(targetId, sourceIds);
+    public AlbumMergeResultDto albumsMerge(@Argument final UUID targetId, @Argument final List<UUID> sourceIds,
+                                            @Argument final @Nullable Boolean widerAudience) {
+        final AlbumRestructuring.MergeResult result = restructuring.merge(targetId, sourceIds, Boolean.TRUE.equals(widerAudience));
 
         return new AlbumMergeResultDto(Objects.requireNonNull(service.album(result.albumId())), result.moved(), result.trashed());
     }

@@ -247,6 +247,33 @@ class VisibilityIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void photosLeaveAnAlbumForParticipantsForOneMorePeopleSeeOnlyWhenConfirmed() throws Exception {
+        final String party = createAlbum("PARTICIPANTS");
+        final String members = createAlbum("MEMBERS");
+        final List<String> items = readyPhotos(party, folder, "Cast-fest", "Efterfest");
+        final String move = "mutation($ids: [ID!]!, $to: ID, $ok: Boolean) { itemsUpdate(ids: $ids, input: {albumId: $to}, widerAudience: $ok) { items { album { id } } } }";
+        final String merge = "mutation($to: ID!, $from: [ID!]!, $ok: Boolean) { albumsMerge(targetId: $to, sourceIds: $from, widerAudience: $ok) { moved } }";
+
+        expectError(graphQl(EDITOR).document(move).variables(Map.of("ids", items.subList(0, 1), "to", members)).execute(), "WIDER_AUDIENCE");
+        expectError(graphQl(EDITOR).document(merge).variables(Map.of("to", members, "from", List.of(party))).execute(), "WIDER_AUDIENCE");
+        expectError(graphQl(VIEWER).document(merge).variables(Map.of("to", members, "from", List.of(party), "ok", true)).execute(), "FORBIDDEN");
+        graphQl(VIEWER).document("query($id: ID!) { item(id: $id) { id } }").variable("id", items.getFirst()).execute()
+                .path("item").valueIsNull();
+
+        // One split off is still for those active in the spex, and not waiting to be published for every member
+        graphQl(EDITOR).document("mutation($id: ID!, $ids: [ID!]!) { albumSplit(id: $id, itemIds: $ids, title: \"Efterfest\") { visibility } }")
+                .variables(Map.of("id", party, "ids", items.subList(1, 2))).execute()
+                .path("albumSplit.visibility").entity(String.class).isEqualTo("PARTICIPANTS");
+
+        graphQl(EDITOR).document(merge).variables(Map.of("to", members, "from", List.of(party), "ok", true)).execute()
+                .path("albumsMerge.moved").entity(Integer.class).isEqualTo(1);
+        graphQl(VIEWER).document("query($id: ID!) { item(id: $id) { id } }").variable("id", items.getFirst()).execute()
+                .path("item.id").entity(String.class).isEqualTo(items.getFirst());
+        graphQl(VIEWER).document("query($id: ID!) { item(id: $id) { id } }").variable("id", items.get(1)).execute()
+                .path("item").valueIsNull();
+    }
+
+    @Test
     void zipsAreForMembersWhoMayDownloadOriginals() throws Exception {
         final String album = createAlbum("MEMBERS");
 
