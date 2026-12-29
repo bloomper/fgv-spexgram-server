@@ -71,6 +71,35 @@ class UploadIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void anEditorReplacesAnItemsFileWhichIsProcessedAgain() throws Exception {
+        final String replace = "mutation($id: ID!, $upload: String!) { itemReplaceFile(id: $id, uploadId: $upload) { id status caption originalFileName } }";
+        final String album = createAlbum("MEMBERS");
+        final List<String> ids = readyPhotos(album, folder, "Premiären", "Finalen");
+        final String id = ids.getFirst();
+        final String assetOf = "SELECT immich_asset_id FROM item WHERE uuid = :id";
+        final String old = jdbcClient.sql(assetOf).param("id", id).query(String.class).single();
+        final Path other = photo(folder, "finalen.jpg");
+
+        expectError(graphQl(VIEWER).document(replace).variables(Map.of("id", id, "upload", upload(VIEWER, photo(folder, "ny.jpg")))).execute(), "FORBIDDEN");
+
+        graphQl(EDITOR).document(replace).variables(Map.of("id", id, "upload", upload(EDITOR, photo(folder, "retuscherad.jpg")))).execute()
+                .path("itemReplaceFile.id").entity(String.class).isEqualTo(id)
+                .path("itemReplaceFile.caption").entity(String.class).isEqualTo("Premiären")
+                .path("itemReplaceFile.originalFileName").entity(String.class).isEqualTo("retuscherad.jpg");
+        awaitReady(ids);
+        assertThat(jdbcClient.sql(assetOf).param("id", id).query(String.class).single()).isNotEqualTo(old);
+        assertThat(immichClient.asset(java.util.UUID.fromString(old))).isEmpty();
+
+        // Not with a file another item has, nor with one Immich does not take
+        graphQl(EDITOR).document(replace).variables(Map.of("id", ids.get(1), "upload", upload(EDITOR, other))).execute().errors().verify();
+        expectError(graphQl(EDITOR).document(replace).variables(Map.of("id", id, "upload", upload(EDITOR, other))).execute(), "CONFLICT");
+        expectError(graphQl(EDITOR).document(replace)
+                .variables(Map.of("id", id, "upload", upload(EDITOR, Files.writeString(folder.resolve("lista.txt"), "inte en bild")))).execute(), "BAD_REQUEST");
+        assertThat(jdbcClient.sql("SELECT original_file_name FROM item WHERE uuid = :id").param("id", id).query(String.class).single())
+                .isEqualTo("retuscherad.jpg");
+    }
+
+    @Test
     void aFileAlreadyInSpexgramIsNotAddedAgainAndTheEditorIsToldWhereItIs() throws Exception {
         final String album = createAlbum("MEMBERS");
         final Path photo = photo(folder, "kopia.jpg");
