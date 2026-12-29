@@ -34,6 +34,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -102,14 +103,17 @@ public class AlbumRestructuring {
         final Album target = mergeable(targetId);
         final List<Album> sources = others.stream().map(this::mergeable).toList();
 
-        WiderAudience.requireConfirmed(sources, target, widerAudience);
+        WiderAudience.beforeMove(sources, target, widerAudience);
 
         int moved = 0;
 
         for (final Album source : sources) {
             final Long cover = source.getCoverItemId();
 
-            for (final Item item : itemRepository.findByAlbum(source)) {
+            final List<Item> items = itemRepository.findByAlbum(source);
+
+            WiderAudience.beforeMove(items, target, widerAudience, itemRepository);
+            for (final Item item : items) {
                 ItemService.moveTo(item, target);
                 moved++;
             }
@@ -157,11 +161,63 @@ public class AlbumRestructuring {
         created.setDateTo(source.getDateTo());
         created.setPlace(source.getPlace());
         created.setVisibility(source.getVisibility() == Visibility.PARTICIPANTS ? Visibility.PARTICIPANTS : Visibility.UNPUBLISHED);
+        created.setParticipantsOnly(source.isParticipantsOnly());
         source.getSpex().forEach(ref -> created.getSpex().add(copy(ref)));
         repository.save(created);
         wanted.forEach(id -> ItemService.moveTo(own.get(id), created));
         auditService.record("CREATE", "ALBUM", created.getUuid(), StoredText.of("audit.album.split", source.getTitle(),
                 created.getTitle(), String.valueOf(wanted.size())));
+        return created.getUuid();
+    }
+
+    /**
+     * EDITOR. Moves the items given, from any albums or unsorted, into a new album without a spex, unpublished. When some
+     * of them are from albums for participants, so is the new one, about the spex those albums share, so that nobody else
+     * sees them; it stays unpublished when they share none, or when some items come from an unpublished album. Returns the
+     * new album.
+     */
+    @Transactional
+    public UUID gather(final String title, final @Nullable String dateFrom, final List<UUID> itemIds) {
+        viewerService.current().requireEditor();
+        if (title == null || title.isBlank()) {
+            throw new BadRequestException("error.album.titleRequired");
+        }
+
+        final List<UUID> wanted = itemIds.stream().distinct().toList();
+
+        if (wanted.size() > AlbumService.MAX_BULK) {
+            throw new BadRequestException("error.item.tooMany", AlbumService.MAX_BULK);
+        }
+
+        final List<Item> items = itemRepository.findByUuidIn(wanted);
+
+        if (items.isEmpty() || items.size() != wanted.size()) {
+            throw new BadRequestException("error.item.notFound");
+        }
+
+        final List<Album> sources = items.stream().map(Item::getAlbum).filter(Objects::nonNull).distinct().toList();
+        final List<Album> forParticipants = sources.stream().filter(Album::isForParticipants).toList();
+        final Album created = new Album();
+
+        created.setTitle(Objects.requireNonNull(AlbumService.text(title, AlbumService.MAX_TEXT)));
+        created.setKind(kindService.kindOrDefault(null));
+        created.setDateFrom(AlbumService.date(dateFrom));
+        created.setVisibility(Visibility.UNPUBLISHED);
+        if (!forParticipants.isEmpty()) {
+            forParticipants.getFirst().getSpex().stream()
+                    .filter(ref -> forParticipants.stream().allMatch(album -> WiderAudience.spexIds(album).contains(ref.getId())))
+                    .forEach(ref -> created.getSpex().add(copy(ref)));
+        }
+        repository.save(created);
+        WiderAudience.beforeMove(items, created, false, itemRepository);
+        if (created.isParticipantsOnly() && !created.getSpex().isEmpty()
+                && sources.stream().noneMatch(album -> album.getVisibility() == Visibility.UNPUBLISHED)) {
+            created.setVisibility(Visibility.PARTICIPANTS);
+            created.setParticipantsOnly(false);
+        }
+        items.forEach(item -> ItemService.moveTo(item, created));
+        auditService.record("CREATE", "ALBUM", created.getUuid(), StoredText.of("audit.album.gather", created.getTitle(),
+                String.valueOf(items.size())));
         return created.getUuid();
     }
 
@@ -191,7 +247,7 @@ public class AlbumRestructuring {
         if (blank(target.getDescription())) {
             target.setDescription(source.getDescription());
         }
-        if (target.getVisibility() == Visibility.PARTICIPANTS) {
+        if (target.isForParticipants()) {
             return;
         }
         source.getSpex().stream()

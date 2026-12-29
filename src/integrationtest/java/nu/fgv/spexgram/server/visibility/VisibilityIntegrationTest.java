@@ -25,6 +25,10 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -271,6 +275,69 @@ class VisibilityIntegrationTest extends AbstractIntegrationTest {
                 .path("item.id").entity(String.class).isEqualTo(items.getFirst());
         graphQl(VIEWER).document("query($id: ID!) { item(id: $id) { id } }").variable("id", items.get(1)).execute()
                 .path("item").valueIsNull();
+    }
+
+    @Test
+    void photosForParticipantsReachNobodyElseThroughAnUnpublishedOrNewAlbum() throws Exception {
+        final String party = createAlbum("PARTICIPANTS");
+        final String draft = createAlbum("UNPUBLISHED");
+        final List<String> items = readyPhotos(party, folder, "Cast-fest", "Efterfest", "Kvar");
+        final String visibility = "mutation($id: ID!, $v: Visibility!, $ok: Boolean) { albumSetVisibility(id: $id, visibility: $v, widerAudience: $ok) { album { visibility participantsOnly } } }";
+        final String publicItem = "query($id: ID!) { item(id: $id) { id } }";
+
+        setItemVisibility(items.getFirst(), "PUBLIC");
+
+        // Into an unpublished album about the same spex: not published with the others waiting, and asks on its own
+        graphQl(EDITOR).document("mutation($ids: [ID!]!, $to: ID) { itemsUpdate(ids: $ids, input: {albumId: $to}) { skipped } }")
+                .variables(Map.of("ids", items.subList(0, 1), "to", draft)).execute().errors().verify();
+        graphQl(EDITOR).document("{ albumsToPublish { items } }").execute().path("albumsToPublish").entityList(Object.class).hasSize(0);
+        graphQl(EDITOR).document("mutation { albumsPublish { albums } }").execute().path("albumsPublish.albums").entity(Integer.class).isEqualTo(0);
+        graphQl(EDITOR).document("mutation($ids: [ID!]) { albumsPublish(ids: $ids, visibility: PUBLIC) { albums } }").variable("ids", List.of(draft)).execute()
+                .path("albumsPublish.albums").entity(Integer.class).isEqualTo(0);
+        expectError(graphQl(EDITOR).document(visibility).variables(Map.of("id", draft, "v", "MEMBERS")).execute(), "WIDER_AUDIENCE");
+
+        // Reported while marked public; kept, it is still not for visitors once the album is for members
+        jdbcClient.sql("""
+                INSERT INTO report (uuid, item_id, locale, reason, status, hidden_from, created_at)
+                SELECT UUID(), id, 'sv', 'I_AM_IN_IT', 'OPEN', 'PUBLIC', UTC_TIMESTAMP(6) FROM item WHERE uuid = :id""").param("id", items.getFirst()).update();
+        graphQl(EDITOR).document(visibility).variables(Map.of("id", draft, "v", "MEMBERS", "ok", true)).execute()
+                .path("albumSetVisibility.album.visibility").entity(String.class).isEqualTo("MEMBERS")
+                .path("albumSetVisibility.album.participantsOnly").entity(Boolean.class).isEqualTo(false);
+        graphQl(VIEWER).document(publicItem).variable("id", items.getFirst()).execute().path("item.id").hasValue();
+        graphQl(null).document(publicItem).variable("id", items.getFirst()).execute().path("item").valueIsNull();
+        assertThat(jdbcClient.sql("SELECT hidden_from FROM report").query(String.class).single()).isEqualTo("MEMBERS");
+
+        // A new album of the selection is for the same participants
+        final String gather = "mutation($ids: [ID!]!) { albumFromItems(title: \"Urval\", itemIds: $ids) { visibility spex { id } itemCount } }";
+
+        expectError(graphQl(VIEWER).document(gather).variable("ids", items.subList(1, 2)).execute(), "FORBIDDEN");
+        graphQl(EDITOR).document(gather).variable("ids", items.subList(1, 2)).execute()
+                .path("albumFromItems.visibility").entity(String.class).isEqualTo("PARTICIPANTS")
+                .path("albumFromItems.spex[*].id").entityList(String.class).containsExactly(SPEX_ID)
+                .path("albumFromItems.itemCount").entity(Integer.class).isEqualTo(1);
+
+        // Unpublished for a while, the album is still for participants
+        graphQl(EDITOR).document(visibility).variables(Map.of("id", party, "v", "UNPUBLISHED")).execute()
+                .path("albumSetVisibility.album.participantsOnly").entity(Boolean.class).isEqualTo(true);
+        graphQl(EDITOR).document("mutation { albumsPublish { albums } }").execute().path("albumsPublish.albums").entity(Integer.class).isEqualTo(0);
+        graphQl(VIEWER).document(publicItem).variable("id", items.get(2)).execute().path("item").valueIsNull();
+    }
+
+    @Test
+    void aSpexIsAddedToAnAlbumForParticipantsOnlyWhenConfirmed() {
+        final String party = createAlbum("PARTICIPANTS");
+        final String other = "00000000-0000-7000-8000-000000000009";
+        final String update = "mutation($id: ID!, $spex: [ID!]!, $ok: Boolean) { albumUpdate(id: $id, input: {spexIds: $spex, title: \"Fest\"}, widerAudience: $ok) { spex { id } } }";
+
+        WIREMOCK.stubFor(post(urlEqualTo("/api/graphql")).withRequestBody(containing(other))
+                .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("""
+                        {"data": {"spex": {"id": "%s", "year": "1990", "title": "Statyerna", "revival": false, "retired": false,
+                                           "parent": null, "poster": null, "category": null}}}""".formatted(other))));
+
+        expectError(graphQl(EDITOR).document(update).variables(Map.of("id", party, "spex", List.of(SPEX_ID, other))).execute(), "WIDER_AUDIENCE");
+        expectError(graphQl(VIEWER).document(update).variables(Map.of("id", party, "spex", List.of(SPEX_ID, other), "ok", true)).execute(), "FORBIDDEN");
+        graphQl(EDITOR).document(update).variables(Map.of("id", party, "spex", List.of(SPEX_ID, other), "ok", true)).execute()
+                .path("albumUpdate.spex[*].id").entityList(String.class).containsExactly(SPEX_ID, other);
     }
 
     @Test

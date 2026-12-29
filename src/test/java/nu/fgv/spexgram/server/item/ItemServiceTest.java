@@ -251,9 +251,14 @@ class ItemServiceTest {
         assertThat(other.getAlbum()).isSameAs(party);
         service.updateAll(ids, moveTo(members), true);
         assertThat(photo.getAlbum()).isSameAs(members);
+        // Marked public, but no visitor has seen it, and the editor confirmed only the members
+        assertThat(photo.getVisibility()).isEqualTo(Visibility.MEMBERS);
         photo.setAlbum(party);
         service.updateAll(ids, moveTo(unpublished), false);
         assertThat(photo.getAlbum()).isSameAs(unpublished);
+        // From now on that album is for participants, so its photos leave it only when confirmed
+        assertThat(unpublished.isParticipantsOnly()).isTrue();
+        assertThatThrownBy(() -> service.updateAll(ids, moveTo(members), false)).isInstanceOf(WiderAudienceException.class);
     }
 
     private static ItemsInput moveTo(final Album album) {

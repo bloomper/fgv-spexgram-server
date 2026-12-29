@@ -98,7 +98,7 @@ public class AlbumService {
      * The most albums one call publishes by id.
      */
     static final int MAX_BULK = 1000;
-    private static final int MAX_TEXT = 255;
+    static final int MAX_TEXT = 255;
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("dateFrom").nullsLast(), Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
     private final AlbumRepository repository;
@@ -133,7 +133,7 @@ public class AlbumService {
                 album.getSpex().stream().map(ref -> AlbumSpexDto.of(ref, null)).toList(),
                 album.getDateFrom() == null ? null : album.getDateFrom().toString(),
                 album.getDateTo() == null ? null : album.getDateTo().toString(),
-                album.getPlace(), album.getDescription(), album.getVisibility(), album.getSuggestedBy() != null,
+                album.getPlace(), album.getDescription(), album.getVisibility(), album.isParticipantsOnly(), album.getSuggestedBy() != null,
                 album.getCoverItemId(), album.getTrashedAt(), Objects.requireNonNull(album.getCreatedAt()),
                 album.getLastModifiedAt());
     }
@@ -445,11 +445,14 @@ public class AlbumService {
         return toDto(album);
     }
 
+    /**
+     * Replaces the album's fields. A spex is added to an album for participants only when confirmed (widerAudience).
+     */
     @Transactional
-    public AlbumDto update(final UUID id, final AlbumInput input) {
+    public AlbumDto update(final UUID id, final AlbumInput input, final boolean widerAudience) {
         final Album album = editable(id);
 
-        apply(album, input, input.kindId() == null ? album.getKind() : kindService.kindOrDefault(input.kindId()));
+        apply(album, input, input.kindId() == null ? album.getKind() : kindService.kindOrDefault(input.kindId()), widerAudience);
         auditService.record("UPDATE", "ALBUM", album.getUuid(), StoredText.of("audit.album.update", album.getTitle()));
         return toDto(album);
     }
@@ -458,6 +461,10 @@ public class AlbumService {
      * Fills an album from the input; the title defaults to the main spex's title and year, plus the kind.
      */
     public void apply(final Album album, final AlbumInput input, final AlbumKind kind) {
+        apply(album, input, kind, false);
+    }
+
+    private void apply(final Album album, final AlbumInput input, final AlbumKind kind, final boolean widerAudience) {
         final List<UUID> spexIds = input.spexIds() == null ? List.of() : input.spexIds().stream().distinct().toList();
 
         if (spexIds.size() > MAX_SPEX) {
@@ -487,6 +494,7 @@ public class AlbumService {
         if (refs.isEmpty() && album.getVisibility() == Visibility.PARTICIPANTS) {
             throw new BadRequestException("error.album.participantsWithoutSpex");
         }
+        WiderAudience.beforeSpexChange(album, refs, widerAudience);
         album.getSpex().clear();
         album.getSpex().addAll(refs);
         album.setKind(kind);
@@ -512,11 +520,15 @@ public class AlbumService {
 
     /**
      * Sets the album's visibility and, with items, its items'; items an open report hides keep theirs until it is
-     * handled, and are counted as skipped.
+     * handled, and are counted as skipped. An album for participants is published for more people only when confirmed
+     * (widerAudience).
      */
     @Transactional
-    public AlbumVisibilityResult setVisibility(final UUID id, final Visibility visibility, final boolean items) {
+    public AlbumVisibilityResult setVisibility(final UUID id, final Visibility visibility, final boolean items, final boolean widerAudience) {
         final Album album = editable(id);
+
+        WiderAudience.beforePublishing(album, visibility, widerAudience);
+
         final ItemsToChange change = items ? itemsToChange(album, false) : ItemsToChange.NONE;
 
         changeVisibility(album, visibility, change.items(), items ? "audit.album.visibilityWithItems" : "audit.album.visibility");
@@ -524,13 +536,14 @@ public class AlbumService {
     }
 
     /**
-     * EDITOR. Unpublished albums waiting to be published, e.g. after an import: outside the trash and not a member's
-     * suggestion waiting for review (that is reviewed as a suggestion), newest first.
+     * EDITOR. Unpublished albums waiting to be published, e.g. after an import: outside the trash, not a member's
+     * suggestion waiting for review (that is reviewed as a suggestion) and not only for participants (that is published
+     * from its own page, which asks who is to see it), newest first.
      */
     @Transactional(readOnly = true)
     public List<AlbumToPublish> toPublish() {
         viewerService.current().requireEditor();
-        return repository.findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNull(Visibility.UNPUBLISHED, NEWEST_FIRST).stream()
+        return repository.findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNullAndParticipantsOnlyFalse(Visibility.UNPUBLISHED, NEWEST_FIRST).stream()
                 .map(album -> {
                     final ItemsToChange change = itemsToChange(album, true);
 
@@ -541,10 +554,10 @@ public class AlbumService {
 
     /**
      * EDITOR. Publishes the albums given, or without ids every album {@link #toPublish()} lists, for members or the
-     * public, each with its unpublished items as {@link #setVisibility(UUID, Visibility, boolean)} sets them (audit
+     * public, each with its unpublished items as {@link #setVisibility(UUID, Visibility, boolean, boolean)} sets them (audit
      * log). Contributions waiting for review and items an open report hides are left to their own review, items
-     * already published keep their visibility, and albums already published, trashed or suggested are left as they
-     * are. Returns how many albums and items were published.
+     * already published keep their visibility, and albums already published, trashed, suggested or only for
+     * participants are left as they are. Returns how many albums and items were published.
      */
     @Transactional
     public AlbumsPublishResult publish(final @Nullable List<UUID> ids, final Visibility visibility) {
@@ -557,7 +570,7 @@ public class AlbumService {
         }
 
         final List<Album> albums = ids == null
-                ? repository.findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNull(Visibility.UNPUBLISHED, NEWEST_FIRST)
+                ? repository.findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNullAndParticipantsOnlyFalse(Visibility.UNPUBLISHED, NEWEST_FIRST)
                 : ids.stream().distinct()
                 .map(id -> repository.findByUuid(id).orElseThrow(() -> new ResourceNotFoundException(Album.class, id)))
                 .toList();
@@ -565,7 +578,8 @@ public class AlbumService {
         int items = 0;
 
         for (final Album album : albums) {
-            if (album.getVisibility() == Visibility.UNPUBLISHED && album.getTrashedAt() == null && album.getSuggestedBy() == null) {
+            if (album.getVisibility() == Visibility.UNPUBLISHED && album.getTrashedAt() == null && album.getSuggestedBy() == null
+                    && !album.isParticipantsOnly()) {
                 final ItemsToChange change = itemsToChange(album, true);
 
                 changeVisibility(album, visibility, change.items(), "audit.album.publish");
@@ -605,7 +619,15 @@ public class AlbumService {
         if (visibility == Visibility.PARTICIPANTS && album.getSpex().isEmpty()) {
             throw new BadRequestException("error.album.participantsWithoutSpex");
         }
+
+        final boolean forParticipants = album.isForParticipants();
+
         album.setVisibility(visibility);
+        // Unpublished, it still is for participants when it is published again
+        album.setParticipantsOnly(forParticipants && visibility == Visibility.UNPUBLISHED);
+        if (forParticipants && visibility == Visibility.MEMBERS) {
+            WiderAudience.notPublic(itemRepository.findByAlbum(album), itemRepository);
+        }
         if (visibility != Visibility.UNPUBLISHED) {
             // Publishing accepts a member's suggestion that waits
             suggestions.published(album, viewerService.current().requireEditor());

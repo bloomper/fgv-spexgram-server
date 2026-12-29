@@ -50,10 +50,10 @@ public interface AlbumRepository extends JpaRepository<Album, Long>, JpaSpecific
     List<Album> findByTrashedAtIsNotNullOrderByTrashedAtDesc();
 
     /**
-     * Albums of a visibility outside the trash that no member's suggestion waits on, e.g. the unpublished ones to
-     * publish after an import.
+     * Albums of a visibility outside the trash that no member's suggestion waits on and that are not only for
+     * participants, e.g. the unpublished ones to publish after an import.
      */
-    List<Album> findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNull(Visibility visibility, Sort sort);
+    List<Album> findByVisibilityAndTrashedAtIsNullAndSuggestedByIsNullAndParticipantsOnlyFalse(Visibility visibility, Sort sort);
 
     @Query("SELECT DISTINCT a FROM Album a JOIN a.spex s")
     List<Album> findWithSpex();

@@ -317,6 +317,10 @@ public class ContributionService {
             if (album.isTrashed()) {
                 throw new BadRequestException("error.album.trashed");
             }
+            // It got photos of an album for participants: its own page asks who is to see them
+            if (album.isForParticipants()) {
+                throw new BadRequestException("error.suggestion.forParticipants");
+            }
             album.setSuggestedBy(null);
             album.setVisibility(Visibility.MEMBERS);
             auditService.record("REVIEW", "ALBUM", album.getUuid(), StoredText.of("audit.album.acceptProposal", album.getTitle()));

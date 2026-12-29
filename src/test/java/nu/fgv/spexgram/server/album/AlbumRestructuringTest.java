@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -206,6 +207,74 @@ class AlbumRestructuringTest {
 
         assertThat(party.getSpex()).extracting(SpexRef::getId).containsExactly(uuid(7));
         assertThat(party.getVisibility()).isEqualTo(Visibility.PARTICIPANTS);
+    }
+
+    private UUID gather(final Item... items) {
+        final List<UUID> ids = java.util.Arrays.stream(items).map(Item::getUuid).toList();
+
+        when(itemRepository.findByUuidIn(ids)).thenReturn(List.of(items));
+        return restructuring.gather("Urval", null, ids);
+    }
+
+    @Test
+    void aNewAlbumOfItemsForParticipantsIsForThoseWhoMaySeeThemAll() {
+        final Item one = item(11, participants(1, "Fest", 7, 8));
+        final Item two = item(12, participants(2, "Efterfest", 8, 9));
+        final Item members = item(13, album(3, "Föreställning"));
+
+        gather(one, two, members);
+
+        final Album created = members.getAlbum();
+
+        assertThat(one.getAlbum()).isSameAs(created);
+        assertThat(created.getVisibility()).isEqualTo(Visibility.PARTICIPANTS);
+        assertThat(created.isParticipantsOnly()).isFalse();
+        assertThat(created.getSpex()).extracting(SpexRef::getId).containsExactly(uuid(8));
+    }
+
+    @Test
+    void aNewAlbumIsUnpublishedWhenNobodyMaySeeAllItsItems() {
+        final Item one = item(11, participants(1, "Fest", 7));
+        final Item two = item(12, participants(2, "Efterfest", 9));
+        final Item party = item(13, participants(3, "Sittning", 7));
+        final Album draft = album(4, "Utkast");
+        final Item hidden = item(14, draft);
+        final Item plain = item(15, album(5, "Föreställning"));
+
+        draft.setVisibility(Visibility.UNPUBLISHED);
+
+        // No spex in common; and one from an album only editors see
+        for (final Item[] items : List.of(new Item[]{one, two}, new Item[]{party, hidden})) {
+            gather(items);
+            assertThat(items[0].getAlbum().getVisibility()).isEqualTo(Visibility.UNPUBLISHED);
+            assertThat(items[0].getAlbum().isParticipantsOnly()).isTrue();
+        }
+        gather(plain);
+        assertThat(plain.getAlbum().getVisibility()).isEqualTo(Visibility.UNPUBLISHED);
+        assertThat(plain.getAlbum().isParticipantsOnly()).isFalse();
+    }
+
+    @Test
+    void onlyEditorsGatherItems() {
+        when(viewerService.current()).thenReturn(new Viewer(Viewer.Kind.USER, TestCallers.viewer()));
+        assertThatThrownBy(() -> restructuring.gather("Urval", null, List.of(uuid(1)))).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void mergingAnAlbumForParticipantsIntoAnUnpublishedOneMakesThatForParticipantsToo() {
+        final Album party = participants(1, "Fest", 7);
+        final Album draft = album(2, "Utkast");
+        final Album elsewhere = album(3, "Annat spex");
+
+        draft.setVisibility(Visibility.UNPUBLISHED);
+        elsewhere.setVisibility(Visibility.UNPUBLISHED);
+        elsewhere.getSpex().add(spex(9));
+
+        assertThatThrownBy(() -> restructuring.merge(elsewhere.getUuid(), List.of(party.getUuid()), false))
+                .isInstanceOf(WiderAudienceException.class).hasMessageContaining("error.album.wider.UNPUBLISHED");
+        restructuring.merge(draft.getUuid(), List.of(party.getUuid()), false);
+        assertThat(draft.isParticipantsOnly()).isTrue();
+        assertThat(draft.getSpex()).isEmpty();
     }
 
     @Test

@@ -64,9 +64,11 @@ An item is seen with the narrower of its own and its album's (``Item.effectiveVi
 Nothing in an unpublished or trashed album, and no trashed, unsorted, processing or failed item, is shown outside the editors.
 New albums start unpublished; editors' uploads start as members' items; contributions start unpublished, waiting for review.
 ``albumSetVisibility`` with ``items: true`` sets the album's items too; ``Album.visibilityCounts`` tells editors how many items would become public.
-Since only the album says that items are for participants, moving them (``itemsUpdate``) or merging their album (``albumsMerge``) into an album more people see is refused with ``WIDER_AUDIENCE``, until the call is repeated with ``widerAudience: true``.
+Since only the album says that items are for participants, moving them (``itemsUpdate``) or merging their album (``albumsMerge``) into an album more people see, publishing it for more people (``albumSetVisibility``) and adding a spex to it (``albumUpdate``) are refused with ``WIDER_AUDIENCE``, until the call is repeated with ``widerAudience: true``.
+An unpublished album that was for participants, or got their photos, is ``participantsOnly``: the same applies to it, and bulk publishing leaves it out.
+Items marked ``PUBLIC`` that leave participants for members become members' items, since no visitor has seen them.
 Items an open report hides (5.5) keep their visibility through ``albumSetVisibility`` and ``itemsUpdate`` until the report is handled; both answer how many they ``skipped``.
-After an import, many albums wait to be published: ``albumsToPublish`` lists the unpublished albums outside the trash that are not members' suggestions, with how many of their unpublished items would be published with them and how many are ``held`` (contributions waiting for review and items an open report hides, which have their own review).
+After an import, many albums wait to be published: ``albumsToPublish`` lists the unpublished albums outside the trash that are neither members' suggestions nor ``participantsOnly``, with how many of their unpublished items would be published with them and how many are ``held`` (contributions waiting for review and items an open report hides, which have their own review).
 ``albumsPublish(ids, visibility)`` publishes the albums given, or without ids all of them, for members (the default) or the public, each with its unpublished items as ``albumSetVisibility`` does; items already published keep their visibility. It answers how many albums and items it published.
 
 Every service resolves the viewer and filters what it returns; GraphQL operations hold no rules of their own.

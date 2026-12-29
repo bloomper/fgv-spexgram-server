@@ -105,6 +105,13 @@ public class Album extends AbstractAuditable {
     private Visibility visibility = Visibility.UNPUBLISHED;
 
     /**
+     * Whether an unpublished album is only for those active in its spex once it is published: it was for participants, or
+     * got items from an album that is, which only their album can tell. False for published albums.
+     */
+    @Column(name = "participants_only", nullable = false)
+    private boolean participantsOnly;
+
+    /**
      * The member who suggested the album, while the suggestion waits for an editor.
      */
     @Column(name = "suggested_by")
@@ -115,6 +122,14 @@ public class Album extends AbstractAuditable {
 
     public @Nullable SpexRef mainSpex() {
         return spex.isEmpty() ? null : spex.getFirst();
+    }
+
+    /**
+     * Whether its items may be shown only to those active in its spex, now or once it is published; see
+     * {@link WiderAudience}.
+     */
+    public boolean isForParticipants() {
+        return visibility == Visibility.PARTICIPANTS || participantsOnly;
     }
 
     public boolean isTrashed() {

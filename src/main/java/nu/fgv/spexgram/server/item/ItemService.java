@@ -471,7 +471,7 @@ public class ItemService {
                 .orElseThrow(() -> new ResourceNotFoundException(Album.class, input.albumId()));
 
         if (album != null) {
-            WiderAudience.requireConfirmed(items.stream().map(Item::getAlbum).filter(Objects::nonNull).toList(), album, widerAudience);
+            WiderAudience.beforeMove(items, album, widerAudience, repository);
         }
 
         final Set<Long> hidden = input.visibility() == null || items.isEmpty() ? Set.of() : repository.findHiddenByOpenReports(items);

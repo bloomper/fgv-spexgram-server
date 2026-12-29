@@ -172,6 +172,14 @@ class SuggestionReviewTest {
     }
 
     @Test
+    void anAlbumWithPhotosForParticipantsIsPublishedFromItsOwnPage() {
+        album.setParticipantsOnly(true);
+        assertThatThrownBy(() -> service.reviewSuggestion(suggestion.getUuid(), true, null))
+                .hasMessageContaining("error.suggestion.forParticipants");
+        assertThat(album.getVisibility()).isEqualTo(Visibility.UNPUBLISHED);
+    }
+
+    @Test
     void anAlbumInTheTrashOrDeletedCanOnlyBeRejected() {
         album.setTrashedAt(NOW);
         assertThatThrownBy(() -> service.reviewSuggestion(suggestion.getUuid(), true, null)).hasMessageContaining("error.album.trashed");
