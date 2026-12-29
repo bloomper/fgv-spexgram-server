@@ -100,6 +100,27 @@ class UploadIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void anItemWhoseFileIsGoneFromImmichIsDeletedWithTheOthers() throws Exception {
+        final List<String> ids = readyPhotos(createAlbum("MEMBERS"), folder, "Borta", "Kvar");
+        final List<java.util.UUID> assets = ids.stream()
+                .map(id -> jdbcClient.sql("SELECT immich_asset_id FROM item WHERE uuid = :id").param("id", id).query(String.class).single())
+                .map(java.util.UUID::fromString).toList();
+
+        jdbcClient.sql("UPDATE item SET immich_asset_id = UUID() WHERE uuid = :id").param("id", ids.getFirst()).update();
+        graphQl(EDITOR).document("mutation($ids: [ID!]!) { itemsTrash(ids: $ids) { id } }").variable("ids", ids).execute().errors().verify();
+        graphQl(ADMIN).document("mutation { trashEmpty }").execute().errors().verify();
+
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM item").query(Integer.class).single()).isZero();
+        // Immich's job removes it in a moment
+        final java.time.Instant deadline = java.time.Instant.now().plusSeconds(30);
+
+        while (immichClient.asset(assets.get(1)).isPresent() && java.time.Instant.now().isBefore(deadline)) {
+            Thread.sleep(200);
+        }
+        assertThat(immichClient.asset(assets.get(1))).isEmpty();
+    }
+
+    @Test
     void aFileAlreadyInSpexgramIsNotAddedAgainAndTheEditorIsToldWhereItIs() throws Exception {
         final String album = createAlbum("MEMBERS");
         final Path photo = photo(folder, "kopia.jpg");
