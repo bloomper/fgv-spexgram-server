@@ -540,8 +540,9 @@ public abstract class AbstractIntegrationTest {
 
         for (int i = 0; i < ids.size(); i++) {
             graphQl(EDITOR)
-                    .document("mutation($id: ID!, $caption: String) { itemUpdate(id: $id, input: {caption: $caption}) { id } }")
-                    .variables(Map.of("id", ids.get(i), "caption", captions[i]))
+                    // Not itemUpdate, which would clear the date of an item Immich has finished already
+                    .document("mutation($ids: [ID!]!, $caption: String) { itemsUpdate(ids: $ids, input: {caption: $caption}) { skipped } }")
+                    .variables(Map.of("ids", List.of(ids.get(i)), "caption", captions[i]))
                     .execute()
                     .errors().verify();
         }
